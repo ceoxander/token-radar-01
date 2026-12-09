@@ -1,0 +1,8 @@
+{
+  "name": "token-radar-01",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Pre-token launch radar for make.fun's token-radar-01 bounty",
+  "license": "MIT"
+}

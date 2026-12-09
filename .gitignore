@@ -1,0 +1,8 @@
+node_modules/
+out/
+out2/
+*.tar.gz
+check-req.mjs
+system-prompt.txt
+package-lock.json
+.DS_Store

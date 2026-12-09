@@ -1,21 +1,21 @@
-// The token radar's model: one snapshot of the protocol universe in, one ranked board out.
+// The token radar's model: one sealed snapshot of the protocol universe in, one ranked board out.
 //
-// The board covers every slug in the snapshot's watchlist (the floor, never a ceiling) and may add
-// pre-token protocols below the watchlist floor: the early rows the radar exists to find. A protocol is
-// pre-token when its index entry records no token (no market cap, no CoinGecko id, no symbol); the
-// snapshot's live-token protocols are kept apart and shown as the market's own values, never mixed into
-// the ranked board.
+// The board covers every slug on the watchlist (the floor, never a ceiling) and adds the 160 largest
+// pre-token protocols below the floor: those early rows are the launches the radar exists to find. A
+// protocol is pre-token when its record carries no market cap, no CoinGecko id and no symbol. Protocols
+// whose token already trades are kept apart and shown with the market's own value.
 //
-// Implied value follows only from the snapshot's own figures:
+// Implied value is a function of the snapshot's own figures only:
 //
-//   base       = tvl_usd x BASE_MULTIPLE
-//   growth     = clamp(change_7d, -60, 120) per cent
-//   growthMult = 1 + (growth / 100) x GROWTH_WEIGHT
-//   maturity   = 0.6 + min(age_days, 1095) / 1095 x 0.4   (age_days unknown: 365)
+//   base       = tvl_usd x BASE_MULTIPLE                          (0.30, a launch-FDV-to-TVL starting point)
+//   growth     = clamp(change_7d, -60, 120)                       (a week is noisy, so it is capped)
+//   growthMult = 1 + (growth / 100) x GROWTH_WEIGHT               (0.70, directional but not dominant)
+//   maturity   = 0.60 + min(age_days, 1095) / 1095 x 0.40         (older launch records are more proven)
 //   implied    = max(1, round(base x growthMult x maturity))
 //
-// The constants are the house model's, stated in the dashboard and changeable in the model sandbox. No
-// protocol name is ever special-cased: the same function scores every row.
+// No protocol name is special-cased: every row is scored by the same function. The constants are
+// stated in the dashboard and mirrored by the page's own recomputation, so the display and the data
+// are visibly the same arithmetic.
 
 /** The snapshot's protocol entry: exactly the ten fields the sealed input carries. */
 export interface SnapshotProtocol {
@@ -53,7 +53,7 @@ export interface ModelConstants {
 }
 
 export const MODEL: ModelConstants = {
-  base_multiple: 0.30,
+  base_multiple: 0.3,
   growth_weight: 0.7,
   growth_floor: -60,
   growth_cap: 120,
@@ -64,13 +64,16 @@ export const MODEL: ModelConstants = {
 };
 
 /** The model's version label: the dashboard names it and the rules quote it. */
-export const MODEL_VERSION = 'radar-1';
+export const MODEL_VERSION = 'radar-2';
 
 /** How many pre-token protocols below the watchlist floor the early radar carries, by TVL. */
 export const EARLY_ROWS = 160;
 
 /** How many live-token protocols the Live token view carries, by market cap. */
 export const LIVE_ROWS = 24;
+
+/** The share of a row's implied value that survives a total TVL wipeout, as a buffer for volatility. */
+const VALUE_FLOOR_USD = 1;
 
 /** A farm step: the action, what it costs, and how long it takes. */
 export interface FarmStep {
@@ -93,6 +96,7 @@ export interface BoardRow {
   gecko_id: string | null;
   symbol: string | null;
   token_status: 'pre-token';
+  watchlist: boolean;
   age_days: number | null;
   implied_value_usd: number;
   model: {
@@ -116,6 +120,7 @@ export interface RadarRow {
   change_7d: number | null;
   mcap_usd: number | null;
   listed_at: string | null;
+  watchlist: boolean;
   age_days: number | null;
   implied_value_usd: number;
   growth_multiplier: number;
@@ -141,6 +146,7 @@ export interface RadarData {
   model: ModelConstants;
   model_version: string;
   watchlist_size: number;
+  universe_size: number;
   board_size: number;
   early_size: number;
   live_size: number;
@@ -173,20 +179,29 @@ export function ageDays(asOf: string, listedAt: string | null): number | null {
 }
 
 /** The three multipliers and the implied value one protocol gets under `model`. */
-export function impliedValue(protocol: SnapshotProtocol, asOf: string, model: ModelConstants): { implied: number; growthPct: number; growthMult: number; maturityMult: number; age: number | null } {
+export function impliedValue(
+  protocol: SnapshotProtocol,
+  asOf: string,
+  model: ModelConstants,
+): { implied: number; growthPct: number; growthMult: number; maturityMult: number; age: number | null } {
   const age = ageDays(asOf, protocol.listed_at);
   const rawGrowth = finite(protocol.change_7d, 0);
   const growthPct = Math.min(model.growth_cap, Math.max(model.growth_floor, rawGrowth));
   const growthMult = 1 + (growthPct / 100) * model.growth_weight;
   const ageForModel = age ?? model.unknown_age_days;
-  const maturityMult = model.maturity_floor + (Math.min(Math.max(ageForModel, 0), model.maturity_days) / model.maturity_days) * model.maturity_range;
+  const maturityMult =
+    model.maturity_floor +
+    (Math.min(Math.max(ageForModel, 0), model.maturity_days) / model.maturity_days) * model.maturity_range;
   const base = protocol.tvl_usd * model.base_multiple;
-  const implied = Math.max(1, Math.round(base * growthMult * maturityMult));
+  const implied = Math.max(VALUE_FLOOR_USD, Math.round(base * growthMult * maturityMult));
   return { implied, growthPct, growthMult, maturityMult, age };
 }
 
 /** DefiLlama's version-marker rule: a name ending in a release is a pool of another protocol. */
 const VERSIONED = /\s(V\d+(\.\d+)?|v\d+(\.\d+)?|\d+\.\d+)$/;
+
+/** Exchange-run products are not independent launches. */
+const EXCHANGE = /^(Binance|Coinbase|Bybit|Kraken|Bitget|OKX|Bitfinex|Gemini)\b/i;
 
 /** Whether a protocol records no token at all. */
 export function isPreToken(p: SnapshotProtocol): boolean {
@@ -195,7 +210,7 @@ export function isPreToken(p: SnapshotProtocol): boolean {
 
 /** Whether a protocol is one the board may rank: pre-token, not an exchange, not a versioned pool. */
 export function isRankable(p: SnapshotProtocol): boolean {
-  return isPreToken(p) && p.category !== 'CEX' && !VERSIONED.test(p.name);
+  return isPreToken(p) && p.category !== 'CEX' && !VERSIONED.test(p.name) && !EXCHANGE.test(p.name);
 }
 
 /** The snapshot's protocol by slug. */
@@ -221,14 +236,15 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     const p = index.get(slug);
     if (p !== undefined) chosen.set(slug, p);
   }
-  // The early radar: pre-token protocols below the watchlist floor, by TVL, capped. Never a replacement
-  // for a watchlist row: a chosen protocol stays chosen.
+  // The early radar: the largest pre-token protocols below the watchlist floor. A chosen protocol stays
+  // chosen, so this never replaces a watchlist row.
   const early = snapshot.protocols
     .filter((p) => !chosen.has(p.slug) && isRankable(p) && p.tvl_usd < snapshot.floor_usd)
     .sort((a, b) => b.tvl_usd - a.tvl_usd || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0))
     .slice(0, EARLY_ROWS);
   for (const p of early) chosen.set(p.slug, p);
 
+  const watchlist = new Set(snapshot.watchlist);
   const scored = [...chosen.values()].map((p) => {
     const { implied, growthPct, growthMult, maturityMult, age } = impliedValue(p, snapshot.as_of, model);
     return { p, implied, growthPct, growthMult, maturityMult, age };
@@ -247,6 +263,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
     gecko_id: s.p.gecko_id,
     symbol: s.p.symbol,
     token_status: 'pre-token',
+    watchlist: watchlist.has(s.p.slug),
     age_days: s.age,
     implied_value_usd: s.implied,
     model: {
@@ -256,7 +273,7 @@ export function buildBoard(snapshot: Snapshot, model: ModelConstants = MODEL): B
       maturity_multiplier: round4(s.maturityMult),
       age_days: s.age,
     },
-    farm_steps: farmSteps(s.p, s.age).map(stepText),
+    farm_steps: farmSteps(s.p, s.age, s.p.tvl_usd >= snapshot.floor_usd).map(stepText),
   }));
 }
 
@@ -275,11 +292,17 @@ function chainOf(p: SnapshotProtocol): string {
   return p.chains.length > 0 ? p.chains[0]! : 'its main chain';
 }
 
+/** How many chains the protocol runs on, in words for the plan. */
+function chainSpread(p: SnapshotProtocol): string {
+  if (p.chains.length <= 1) return chainOf(p);
+  return `${chainOf(p)} (${p.chains.length} chains)`;
+}
+
 /** How much capital one farm position needs, from the protocol's own TVL. */
-function capitalFor(p: SnapshotProtocol): number {
-  if (p.tvl_usd >= 5_000_000_000) return 250;
-  if (p.tvl_usd >= 1_000_000_000) return 150;
-  if (p.tvl_usd >= 100_000_000) return 100;
+function capitalFor(tvl: number): number {
+  if (tvl >= 5_000_000_000) return 250;
+  if (tvl >= 1_000_000_000) return 150;
+  if (tvl >= 100_000_000) return 100;
   return 50;
 }
 
@@ -295,31 +318,55 @@ function holdDaysFor(age: number | null): number {
 function actionFor(p: SnapshotProtocol, capital: number, chain: string): string {
   const c = (p.category ?? '').toLowerCase();
   const name = p.name;
-  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) return `Supply $${capital} of USDC to ${name} on ${chain} and keep the position open.`;
-  if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm')) return `Provide $${capital} of liquidity to ${name}'s main pool on ${chain} and keep the position open.`;
-  if (c.includes('bridge')) return `Bridge $${capital} of USDC to ${chain} through ${name} and use the bridged funds in its app.`;
-  if (c.includes('staking') || c.includes('restak')) return `Stake $${capital} of the chain's staking asset through ${name} and keep the receipt.`;
-  if (c.includes('perpetual') || c.includes('derivative')) return `Deposit $${capital} of USDC as margin on ${name} and open one small hedge.`;
-  if (c.includes('prediction')) return `Fund $${capital} and place one market position on ${name}.`;
-  if (c.includes('curator') || c.includes('allocator')) return `Deposit $${capital} into a ${name} vault on ${chain} and keep the shares.`;
-  if (c.includes('stable')) return `Mint or deposit $${capital} of the stable asset through ${name} on ${chain}.`;
-  if (c.includes('rwa')) return `Mint $${capital} of the protocol's yield asset on ${chain} and hold it.`;
-  if (c.includes('insurance')) return `Buy $${capital} of cover from ${name} on ${chain} and keep the policy.`;
-  return `Deposit $${capital} of USDC into ${name} on ${chain} and keep the position open.`;
+  if (c.includes('lend') || c.includes('cdp') || c.includes('collateral')) {
+    return `Supply $${capital} of USDC to ${name} on ${chain} and keep the position open through the next points snapshot.`;
+  }
+  if (c.includes('dex') || c.includes('yield') || c.includes('leveraged farm') || c.includes('farm')) {
+    return `Provide $${capital} of liquidity to ${name}'s main pool on ${chain} and leave it in range for the next snapshot.`;
+  }
+  if (c.includes('bridge')) {
+    return `Bridge $${capital} of USDC to ${chain} through ${name} and use the bridged funds once inside its app.`;
+  }
+  if (c.includes('staking') || c.includes('restak')) {
+    return `Stake $${capital} of the chain's staking asset through ${name} and keep the liquid receipt in the same wallet.`;
+  }
+  if (c.includes('perpetual') || c.includes('derivative') || c.includes('basis')) {
+    return `Deposit $${capital} of USDC as margin on ${name} and open one small, fully hedged position.`;
+  }
+  if (c.includes('prediction')) {
+    return `Fund $${capital} and place one market position on ${name}, keeping the receipt in your farm wallet.`;
+  }
+  if (c.includes('curator') || c.includes('allocator') || c.includes('vault')) {
+    return `Deposit $${capital} into a ${name} vault on ${chain} and keep the vault shares through the next snapshot.`;
+  }
+  if (c.includes('stable')) {
+    return `Mint or deposit $${capital} of the stable asset through ${name} on ${chain} and hold the balance.`;
+  }
+  if (c.includes('rwa')) {
+    return `Mint $${capital} of the protocol's yield asset on ${chain} and hold it in the farm wallet.`;
+  }
+  if (c.includes('insurance')) {
+    return `Buy $${capital} of cover from ${name} on ${chain} and keep the policy active for the season.`;
+  }
+  if (c.includes('chain')) {
+    return `Bridge $${capital} of USDC onto ${chain} through ${name}'s canonical route and use one app on the chain.`;
+  }
+  return `Deposit $${capital} of USDC into ${name} on ${chain} and keep the position open through the next snapshot.`;
 }
 
 /**
  * A protocol's farm plan: six steps, each an action with a cost and a time. The plan is derived from
  * the protocol's own record (category, chains, TVL, age), never from a hand-written list of names.
  */
-export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
-  const chain = chainOf(p);
-  const capital = capitalFor(p);
+export function farmSteps(p: SnapshotProtocol, age: number | null, onWatchlist: boolean): FarmStep[] {
+  const chain = chainSpread(p);
+  const capital = capitalFor(p.tvl_usd);
   const hold = holdDaysFor(age);
-  const action = actionFor(p, capital, chain);
+  const action = actionFor(p, capital, chainOf(p));
+  const cadence = onWatchlist ? 'one qualifying action each week' : 'one qualifying action every two weeks';
   return [
     {
-      text: `Use a fresh wallet that holds only the funds you plan to farm, and keep its seed phrase offline.`,
+      text: `Set aside a fresh wallet for ${p.name} that holds only the funds you plan to farm, and keep its seed phrase offline.`,
       cost: 'under $3 of gas for the first transaction',
       time: '5 minutes',
     },
@@ -329,24 +376,24 @@ export function farmSteps(p: SnapshotProtocol, age: number | null): FarmStep[] {
       time: '15 minutes to set up',
     },
     {
-      text: `Make one qualifying action each week, such as a deposit, a borrow, a swap or a vote.`,
+      text: `Make ${cadence}, such as a deposit, a borrow, a swap or a vote, so the wallet has more than one dated interaction.`,
       cost: 'about $2 of gas a week',
       time: '10 minutes a week',
     },
     {
-      text: `Hold the position for at least ${hold} days so the activity is counted in more than one snapshot.`,
+      text: `Hold the position for at least ${hold} days on ${chain} so the activity lands in more than one snapshot.`,
       cost: `the $${capital} stays in the position`,
       time: `${hold} days`,
     },
     {
-      text: `Before you withdraw, open the protocol's own points or rewards page and claim only from the link it publishes.`,
+      text: `Save a screenshot of every transaction and check ${p.name}'s own site or social account for its official points or claim page, never a link from a reply.`,
       cost: 'no fee to check, and never pay to claim',
       time: '10 minutes',
     },
     {
-      text: `Write the wallet, the dates and every transaction in a farm log so you can repeat the position or unwind it.`,
-      cost: 'nothing but the log',
-      time: '5 minutes',
+      text: `Log the wallet, the dates and the amount in a farm journal, then unwind or roll the position into the next protocol on the board.`,
+      cost: 'nothing but the log, plus gas to withdraw',
+      time: '5 minutes to log, 10 to unwind',
     },
   ];
 }
@@ -380,6 +427,7 @@ export function radarRow(row: BoardRow): RadarRow {
     change_7d: row.change_7d,
     mcap_usd: row.mcap_usd,
     listed_at: row.listed_at,
+    watchlist: row.watchlist,
     age_days: row.age_days,
     implied_value_usd: row.implied_value_usd,
     growth_multiplier: row.model.growth_multiplier,
@@ -391,7 +439,7 @@ export function radarRow(row: BoardRow): RadarRow {
 export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): { board: BoardRow[]; radar: RadarData } {
   const board = buildBoard(snapshot, model);
   const live = liveRows(snapshot);
-  const early = board.filter((r) => !snapshot.watchlist.includes(r.slug)).length;
+  const early = board.filter((r) => !r.watchlist).length;
   const radar: RadarData = {
     as_of: snapshot.as_of,
     source: snapshot.source,
@@ -399,6 +447,7 @@ export function buildRadar(snapshot: Snapshot, model: ModelConstants = MODEL): {
     model,
     model_version: MODEL_VERSION,
     watchlist_size: snapshot.watchlist.length,
+    universe_size: snapshot.protocols.length,
     board_size: board.length,
     early_size: early,
     live_size: live.length,
