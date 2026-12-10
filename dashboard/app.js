@@ -57,17 +57,42 @@
     return r.chains.slice(0, 3).join(' · ') + (r.chains.length > 3 ? ' +' + (r.chains.length - 3) : '');
   }
   // ------------------------------------------------------------ the model, mirrored
+  function clampNum(x, lo, hi) { return Math.min(hi, Math.max(lo, x)); }
+  function fitMultiple(row, fit, m) {
+    var age = row.age_days === null || row.age_days === undefined ? m.unknown_age_days : row.age_days;
+    var growth = clampNum(row.change_7d === null || row.change_7d === undefined ? 0 : row.change_7d, m.growth_floor, m.growth_cap) / 100;
+    var logTvl = clampNum(Math.log(Math.max(row.tvl_usd, 1)), fit.winsor.log_tvl_min, fit.winsor.log_tvl_max);
+    var logAge = clampNum(Math.log(Math.max(age / 365, 1e-6)), fit.winsor.log_age_min, fit.winsor.log_age_max);
+    return Math.exp(fit.coefficients.intercept + fit.coefficients.log_tvl * logTvl + fit.coefficients.growth * growth + fit.coefficients.log_age * logAge);
+  }
+  function priorMultiple(row, m) {
+    var growth = clampNum(row.change_7d === null || row.change_7d === undefined ? 0 : row.change_7d, m.growth_floor, m.growth_cap) / 100;
+    var age = row.age_days === null || row.age_days === undefined ? m.unknown_age_days : row.age_days;
+    var maturity = m.maturity_floor + (Math.min(Math.max(age, 0), m.maturity_days) / m.maturity_days) * m.maturity_range;
+    return m.base_multiple * (1 + growth * m.growth_weight) * maturity;
+  }
+  function blendedMultiple(row, m) {
+    var fit = DATA.model_fit;
+    var fitM = clampNum(fitMultiple(row, fit, m), 1e-4, 10);
+    var priorM = clampNum(priorMultiple(row, m), 1e-4, 10);
+    var mlt = Math.exp(0.65 * Math.log(fitM) + 0.35 * Math.log(priorM));
+    return clampNum(mlt, 0.005, 2.0);
+  }
   function impliedOf(row, m) {
     var growth = Math.min(m.growth_cap, Math.max(m.growth_floor, row.change_7d === null || row.change_7d === undefined ? 0 : row.change_7d));
     var growthMult = 1 + (growth / 100) * m.growth_weight;
     var age = row.age_days === null || row.age_days === undefined ? m.unknown_age_days : row.age_days;
     var maturity = m.maturity_floor + (Math.min(Math.max(age, 0), m.maturity_days) / m.maturity_days) * m.maturity_range;
+    var blended = blendedMultiple(row, m);
     return {
       base: row.tvl_usd * m.base_multiple,
       growth: growth,
       growthMult: growthMult,
       maturity: maturity,
-      implied: Math.max(1, Math.round(row.tvl_usd * m.base_multiple * growthMult * maturity))
+      fitMult: fitMultiple(row, DATA.model_fit, m),
+      priorMult: priorMultiple(row, m),
+      blendedMult: blended,
+      implied: Math.max(1, Math.round(row.tvl_usd * blended))
     };
   }
 
@@ -276,7 +301,7 @@
     return el('section', { class: 'hero' },
       el('div', null,
         el('div', { class: 'eyebrow', text: 'DEFILLAMA PROTOCOL INDEX · ' + DATA.as_of }),
-        el('h1', null, 'The launch board.', el('br'), el('em', { text: '40 names. ' }), 'One radar.'),
+        el('h1', null, 'The launch board.', el('br'), el('em', { text: DATA.watchlist_size + ' names. ' }), 'One radar.'),
         el('p', { class: 'hero-deck' },
           'A protocol with no token yet is a launch still to come. We rank ',
           el('b', { text: DATA.board_size + ' pre-token protocols' }),
@@ -497,18 +522,19 @@
     return el('section', { class: 'panel model' },
       el('div', null,
         el('h2', { text: 'How the radar values a launch' }),
-        el('p', { text: 'Every pre-token protocol runs through the same three multipliers. No protocol name is special-cased, no row is hand-picked, and the page recomputes each score from the snapshot figures shown beside it.' }),
+        el('p', { text: 'Every pre-token protocol runs through the same peer-trained model. No protocol name is special-cased, no row is hand-picked, and the page recomputes each score from the snapshot figures shown beside it.' }),
         el('div', { class: 'formula' },
-          'implied <span>=</span> round( tvl_usd <span>×</span> ' + m.base_multiple + ' <span>×</span> (1 + clamp(change_7d, ' + m.growth_floor + ', ' + m.growth_cap + ') / 100 <span>×</span> ' + m.growth_weight + ') <span>×</span> (' + m.maturity_floor + ' + min(age_days, ' + m.maturity_days + ') / ' + m.maturity_days + ' <span>×</span> ' + m.maturity_range + ') )'
+          'implied <span>=</span> round( tvl_usd <span>×</span> blend( fit_multiple, prior_multiple ) ),  fit = Huber IRLS over live peers,  prior = ' + m.base_multiple + ' <span>×</span> (1 + growth <span>×</span> ' + m.growth_weight + ') <span>×</span> maturity,  blend = fit^0.65 \u00d7 prior^0.35'
         ),
-        el('p', { text: 'TVL anchors the number; growth tilts it, capped so one noisy week cannot decide the board; age rewards a protocol that has already run long enough to have a record. A missing growth print counts as flat, and an unknown age uses ' + m.unknown_age_days + ' days.' })
+        el('p', { text: 'The fit is trained on ' + (DATA.model_fit ? DATA.model_fit.training_n : 0) + ' live peers and shrunk toward the house prior. Held-out validation: Spearman ' + (DATA.model_fit ? DATA.model_fit.holdout.mean_spearman.toFixed(2) : 'n/a') + ', median log error ' + (DATA.model_fit ? DATA.model_fit.holdout.mean_median_log_error.toFixed(2) : 'n/a') + ', within 2\u00d7 ' + (DATA.model_fit ? DATA.model_fit.holdout.mean_within_2x_pct.toFixed(0) + '%' : 'n/a') + '. Each row carries an 80% bootstrap interval from ' + (DATA.model_fit ? DATA.model_fit.bootstrap.samples : 0) + ' resamples.' })
       ),
       el('div', { class: 'constants' },
         el('div', { class: 'constant' }, el('b', { text: String(m.base_multiple) }), el('span', { text: 'base multiple on TVL' })),
         el('div', { class: 'constant' }, el('b', { text: String(m.growth_weight) }), el('span', { text: 'growth weight' })),
         el('div', { class: 'constant' }, el('b', { text: String(m.maturity_floor) + '\u2013' + (m.maturity_floor + m.maturity_range).toFixed(1) }), el('span', { text: 'maturity band' })),
         el('div', { class: 'constant' }, el('b', { text: m.maturity_days / 365 + 'y' }), el('span', { text: 'maturity horizon' }))
-      )
+      ),
+      el('p', { text: 'Universe accounting: ' + (DATA.universe ? DATA.universe.total : DATA.universe_size) + ' protocols scanned \u00b7 ' + (DATA.universe ? DATA.universe.pre_token_total : 0) + ' pre-token \u00b7 ' + DATA.board_size + ' ranked \u00b7 ' + (DATA.universe ? DATA.universe.pre_token_held_back : 0) + ' held back \u00b7 ' + (DATA.universe ? DATA.universe.live_total : DATA.live_size) + ' live \u00b7 ' + DATA.live_size + ' shown.' })
     );
   }
 
@@ -531,7 +557,8 @@
     state.selected = slug;
     writeHash();
     var calc = impliedOf(row, DATA.model);
-    var steps = farmSteps(row);
+    var steps = row.farm_steps || [];
+    var fit = DATA.model_fit;
     dialog.textContent = '';
 
     dialog.appendChild(el('div', { class: 'detail-head' },
@@ -545,7 +572,7 @@
 
     var body = el('div', { class: 'detail-body' },
       el('div', { class: 'detail-value' },
-        el('div', null, el('b', { text: fmtUsd(row.implied_value_usd) }), el('span', { text: 'Implied launch value · ' + DATA.model_version })),
+        el('div', null, el('b', { text: fmtUsd(row.implied_value_usd) }), el('span', { text: 'Implied launch value · ' + DATA.model_version + ' · 80% interval ' + fmtUsd(row.implied_low_usd) + '\u2013' + fmtUsd(row.implied_high_usd) })),
         el('span', { class: 'badge ' + (row.watchlist ? 'floor' : 'early'), text: row.watchlist ? 'on the watchlist' : 'early radar' })
       ),
       el('div', { class: 'detail-grid' },
@@ -568,6 +595,22 @@
           el('div', { class: 'walk-row' },
             el('div', null, el('span', { text: 'Maturity multiplier' }), el('small', { text: fmtAge(row.age_days) + ' of record over a ' + (DATA.model.maturity_days / 365) + '-year horizon' })),
             el('b', { text: '×' + calc.maturity.toFixed(2) })
+          ),
+          el('div', { class: 'walk-row' },
+            el('div', null, el('span', { text: 'Fitted peer multiple' }), el('small', { text: 'Huber IRLS on ' + fit.training_n + ' live peers, winsorised' })),
+            el('b', { text: '\u00d7' + calc.fitMult.toFixed(3) })
+          ),
+          el('div', { class: 'walk-row' },
+            el('div', null, el('span', { text: 'House prior multiple' }), el('small', { text: '0.30 base \u00d7 growth \u00d7 maturity' })),
+            el('b', { text: '\u00d7' + calc.priorMult.toFixed(3) })
+          ),
+          el('div', { class: 'walk-row' },
+            el('div', null, el('span', { text: 'Blended multiple (65 / 35)' }), el('small', { text: 'fit ^ 0.65 \u00d7 prior ^ 0.35, clamped to 0.005\u20132.00' })),
+            el('b', { text: '\u00d7' + calc.blendedMult.toFixed(3) })
+          ),
+          el('div', { class: 'walk-row' },
+            el('div', null, el('span', { text: 'Sector peers' }), el('small', { text: (row.peer_count || 0) + ' live peers \u00b7 median ' + (row.peer_median_multiple === null ? 'n/a' : row.peer_median_multiple.toFixed(2) + '\u00d7 TVL') })),
+            el('b', { text: row.peer_median_tvl_usd === null ? 'n/a' : fmtUsd(row.peer_median_tvl_usd) })
           ),
           el('div', { class: 'walk-row total' },
             el('div', null, el('span', { text: 'Implied launch value' }), el('small', { text: calc.implied === row.implied_value_usd ? 'the page recomputes the number board.json carries' : 'page and board disagree: data is stale' })),
