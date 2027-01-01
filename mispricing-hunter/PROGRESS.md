@@ -233,7 +233,11 @@ export function getSiteUrl(): string; // APP_URL | NEXT_PUBLIC_APP_URL | http://
 - [x] Auditoría (revisados workflows sin credenciales embebidas, `concurrency` por job sin cancelar en curso, `curl` falla si el HTTP no es 2xx; robots/sitemap usan `getSiteUrl`; sin tocar tokens ni variables de entorno)
 - [x] Commit
 
-**Nota de ubicación:** los workflows se crearon en `mispricing-hunter/.github/workflows/` como se pidió. GitHub Actions solo lee `.github/workflows/` en la raíz del repositorio: si se publica el repo padre, hay que copiarlos a `XANDER-MONEY-AGENT/.github/workflows/`; si `mispricing-hunter` se publica como repo propio, ya funcionan tal cual.
+**Ubicación de los workflows (actualizada):** `ci.yml` y `cron.yml` viven en la raíz del repo padre, `.github/workflows/`. Los dos usan `defaults.run.working-directory: mispricing-hunter` y la caché de npm apunta a `mispricing-hunter/package-lock.json`. `ci.yml` solo se dispara con cambios en `mispricing-hunter/**` o en el propio workflow. `cron.yml` solo tiene `schedule` y `workflow_dispatch`.
+
+**Secretos de GitHub Actions:** `cron.yml` necesita los secretos de repositorio `APP_URL` y `CRON_SECRET` en Settings → Secrets and variables → Actions. Si falta alguno, el job falla con un error explícito. La lista exacta, el uso de cada uno y cómo generar `CRON_SECRET` están en `CREDENCIALES.md`. No hay valores reales en el repo.
+
+**Validación de la corrección:** YAML validado con el paquete `yaml` ya instalado (no hay PyYAML ni `js-yaml` en la máquina); `npm run typecheck` OK, `npm test` 38/38, `npm run build` OK y `node scripts/smoke.mjs http://localhost:3100` 3/3 con exit 0.
 
 ---
 
