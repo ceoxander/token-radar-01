@@ -1,0 +1,234 @@
+# Misprice Hunter
+
+Detector de anuncios por debajo del precio de mercado. Recolecta listados públicos de MercadoLibre, Wallapop y eBay (y Facebook Marketplace de forma opcional), normaliza precio, modelo, categoría, ubicación y reputación del vendedor, y avisa por Telegram cuando un anuncio está **35%+ por debajo de la mediana de su modelo en los últimos 30 días** y el vendedor tiene reputación aceptable.
+
+Incluye un panel privado con tabla ordenable, filtros, histórico de precios por modelo, gráfico por modelo, botón **Comprar** y registro de **P&L** para medir el acierto real.
+
+Stack: Next.js 15 + TypeScript + Tailwind CSS v4 + Supabase (Postgres) + cron de Vercel + Telegram Bot API + Cheerio. Sin dependencias de pago.
+
+> Antes de operar comercialmente, lee [GRAY.md](./GRAY.md): explica qué es scraping de datos públicos, dónde está la zona gris legal (ToS, reventa de datos, bloqueos) y cómo monetizar.
+
+---
+
+## Arranque rápido (modo demo, sin credenciales)
+
+```bash
+cd mispricing-hunter
+cp .env.example .env.local   # todo vacío = modo demo
+npm install
+npm run dev
+```
+
+Abre <http://localhost:3000>. Sin credenciales de Supabase la app arranca en **modo demo**:
+
+- Carga datos semilla deterministas en memoria: 10 modelos, 30 días de historial de precios, ~50 anuncios, ~14 gangas y varios anuncios "cebo" con reputación baja que no se marcan como ganga.
+- Los datos demo están en **USD** y son sintéticos; los enlaces llevan a la búsqueda real del modelo en cada marketplace.
+- Las compras y el P&L viven en memoria: se pierden al reiniciar el servidor.
+- No se envían alertas de Telegram con datos sintéticos.
+
+El botón **Escanear ahora** ejecuta el pipeline real: intenta las fuentes configuradas en `SCRAPER_SOURCES`, puntúa los anuncios y guarda el resumen del escaneo. Si un marketplace bloquea la petición, el escaneo sigue con las demás y muestra el motivo en el resumen.
+
+### Comprobaciones
+
+```bash
+npm run typecheck
+npm run build
+```
+
+---
+
+## Cómo funciona
+
+1. **Recolecta** listados públicos con Cheerio o con la API oficial de respaldo:
+   - MercadoLibre: HTML de `listado.mercadolibre.com.mx/<búsqueda>`; respaldo `api.mercadolibre.com` con `MELI_ACCESS_TOKEN`.
+   - Wallapop: JSON del buscador web (`api.wallapop.com/api/v3/general/search`); respaldo HTML con JSON embebido.
+   - eBay: HTML de `www.ebay.<dominio>/sch/`; respaldo Browse API (`EBAY_ACCESS_TOKEN` o `EBAY_CLIENT_ID` + `EBAY_CLIENT_SECRET`).
+   - FB Marketplace: **desactivado por defecto** (`ENABLE_FB_MARKETPLACE=false`). Requiere sesión y su ToS prohíbe el scraping.
+   - `demo`: solo existe en modo demo; es el seed local.
+2. **Normaliza** (`lib/normalize.ts`): precio a número (admite `$1.299,00`, `299 €`, `1,299.00 USD`), título sin frases de marketing, clave de modelo (primeras 5 palabras significativas: `"iPhone 13 128GB como nuevo"` → `iphone 13 128 gb`), categoría, ubicación y reputación 0-100.
+3. **Puntúa** (`lib/scoring.ts`): calcula la mediana del mismo `modelKey` + moneda en los últimos 30 días (`MEDIAN_WINDOW_DAYS`). Marca **ganga** si:
+   - `(mediana - precio) / mediana >= 0.35` (`DEAL_DISCOUNT_THRESHOLD`),
+   - hay al menos `3` muestras (`MIN_MODEL_OBSERVATIONS`),
+   - el vendedor tiene reputación `>= 70` (`MIN_SELLER_REPUTATION`).
+   - `margen estimado = mediana × (1 − comisión de reventa) − precio` (`RESALE_FEE_PCT=0.13` por defecto). El margen bruto también se guarda.
+4. **Alerta por Telegram** (`lib/telegram.ts`): enlace directo, precio, mediana, margen estimado, fuente, vendedor y ubicación. Cada anuncio se alerta una vez (`alerted_at`); máximo 10 alertas por escaneo.
+5. **Panel privado** (`components/Dashboard.tsx`): KPIs, tabla ordenable por columna, filtros (texto, fuente, categoría, solo gangas), clic en un título o barra para ver el histórico del modelo, gráfico SVG de precio medio diario con línea de mediana.
+6. **Comprar y P&L**: el botón *Comprar* registra la compra (precio, costos extra, notas) y marca el anuncio como comprado. En *Compras y P&L* se marca como vendida indicando el precio de venta; la ganancia realizada descuenta la comisión de reventa y calcula el ROI.
+7. **Robustez** (`lib/http.ts`, `lib/rateLimit.ts`, `lib/robots.ts`):
+   - reintentos con backoff exponencial + jitter (500 ms, 1 s, 2 s…), respeta `Retry-After` en 429;
+   - rotación de 6 user-agents de navegador real;
+   - caché de 10 minutos en memoria y en Supabase (`scrape_cache`);
+   - límite de 1 petición cada 2 s por dominio (cola por host);
+   - si una fuente bloquea (401/403/451/verificación), se cortan las búsquedas restantes de esa fuente en ese escaneo;
+   - comprobación opcional de `robots.txt` con `RESPECT_ROBOTS=true`;
+   - no se evaden logins, CAPTCHAs ni verificaciones.
+8. **Persistencia** (`lib/store/`): Supabase si hay credenciales; si no, memoria (demo). La migración SQL deja RLS activado sin políticas públicas: solo la service role key del servidor accede.
+
+---
+
+## Estructura
+
+```
+mispricing-hunter/
+├── app/
+│   ├── page.tsx                     # panel (server component)
+│   ├── layout.tsx / globals.css
+│   └── api/
+│       ├── dashboard/route.ts       # GET datos del panel
+│       ├── history/route.ts         # GET histórico por modelo
+│       ├── purchases/route.ts       # POST registrar compra
+│       ├── purchases/[id]/route.ts  # PATCH vender / cancelar / reabrir
+│       ├── scan/route.ts            # POST escaneo manual (panel)
+│       └── cron/scan/route.ts       # GET cron (CRON_SECRET)
+├── components/
+│   ├── Dashboard.tsx
+│   ├── ModelBars.tsx
+│   └── PriceChart.tsx
+├── lib/
+│   ├── config.ts                    # variables de entorno con valores por defecto
+│   ├── types.ts
+│   ├── normalize.ts                 # precios, títulos, modelo, categoría
+│   ├── scoring.ts                   # mediana, ganga, estadísticas por modelo
+│   ├── pipeline.ts                  # orquestador del escaneo
+│   ├── dashboard.ts                 # agregados del panel
+│   ├── pnl.ts                       # ganancia realizada / esperada
+│   ├── http.ts / rateLimit.ts / robots.ts
+│   ├── telegram.ts
+│   ├── seed.ts                      # datos demo deterministas
+│   ├── sources/                     # adaptadores: mercadolibre, wallapop, ebay, fbmarketplace
+│   └── store/                       # memory.ts (demo) y supabase.ts (producción)
+├── supabase/migrations/0001_init.sql
+├── middleware.ts                    # Basic Auth para el panel
+├── vercel.json                      # cron horario
+├── .env.example
+├── GRAY.md
+└── package.json
+```
+
+---
+
+## Variables de entorno
+
+Copia `.env.example` a `.env.local` (local) o configúralas en Vercel.
+
+| Variable | Obligatoria | Descripción |
+| --- | --- | --- |
+| `SUPABASE_URL` | No (demo) | URL del proyecto Supabase. Sin ella y sin la key, modo demo. |
+| `SUPABASE_SERVICE_ROLE_KEY` | No (demo) | Service role key. Solo servidor; nunca `NEXT_PUBLIC_`. |
+| `DASHBOARD_USER` / `DASHBOARD_PASSWORD` | Recomendada en producción | HTTP Basic Auth del panel. Si `DASHBOARD_PASSWORD` está vacío, el panel queda abierto. |
+| `CRON_SECRET` | Sí en producción | Vercel lo envía como `Authorization: Bearer <CRON_SECRET>` al cron. |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Para alertas | Token de @BotFather y chat o canal destino (el bot debe estar dentro). |
+| `MEDIAN_WINDOW_DAYS` | No (`30`) | Ventana de la mediana. |
+| `DEAL_DISCOUNT_THRESHOLD` | No (`0.35`) | Descuento mínimo para ganga. |
+| `MIN_SELLER_REPUTATION` | No (`70`) | Reputación mínima del vendedor. |
+| `MIN_MODEL_OBSERVATIONS` | No (`3`) | Muestras mínimas del modelo. |
+| `RESALE_FEE_PCT` | No (`0.13`) | Comisión estimada al revender. |
+| `SCRAPER_SOURCES` | No | Lista separada por comas: `mercadolibre,wallapop,ebay` (y `fbmarketplace` si la activas). |
+| `SCRAPE_QUERIES` | No | Búsquedas separadas por comas. |
+| `MELI_SITE` | No (`MLM`) | `MLM`, `MLA`, `MCO`, `MLC`, `MLU`, `MPE`, `MLB`. |
+| `EBAY_DOMAIN` | No (`ebay.com`) | `ebay.com`, `ebay.es`, `ebay.com.mx`, etc. |
+| `WALLAPOP_LAT` / `WALLAPOP_LNG` / `WALLAPOP_RADIUS` | No | Centro y radio de búsqueda de Wallapop (por defecto Madrid, 50 km). |
+| `ENABLE_FB_MARKETPLACE` | No (`false`) | Activa el intento de FB Marketplace (solo HTML público, sin login). |
+| `RESPECT_ROBOTS` | No (`false`) | Si es `true`, bloquea URLs prohibidas por robots.txt. |
+| `MELI_ACCESS_TOKEN` | Respaldo ML | Token de la API oficial de MercadoLibre. |
+| `EBAY_ACCESS_TOKEN` o `EBAY_CLIENT_ID` + `EBAY_CLIENT_SECRET` | Respaldo eBay | Credenciales del Browse API. |
+| `CACHE_TTL_MINUTES` | No (`10`) | TTL de la caché HTTP. |
+| `DOMAIN_RATE_LIMIT_MS` | No (`2000`) | Intervalo mínimo entre peticiones al mismo dominio. |
+| `HTTP_MAX_RETRIES` / `HTTP_TIMEOUT_MS` | No (`3` / `15000`) | Reintentos y timeout por petición. |
+| `MAX_RESULTS_PER_SOURCE` | No (`30`) | Máximo de anuncios por fuente y búsqueda. |
+
+---
+
+## Activar Supabase (producción)
+
+1. Crea un proyecto gratuito en <https://supabase.com>.
+2. Abre **SQL Editor** y ejecuta el contenido de `supabase/migrations/0001_init.sql` (también sirve `supabase db push` si usas la CLI).
+3. En **Project Settings → API** copia `Project URL` y `service_role` key.
+4. Añade a `.env.local` o a Vercel:
+   ```bash
+   SUPABASE_URL=https://tu-proyecto.supabase.co
+   SUPABASE_SERVICE_ROLE_KEY=...
+   ```
+5. Reinicia (o vuelve a desplegar). El panel mostrará la insignia **Supabase** en lugar de **Modo demo**. Ya no se cargan datos semilla: los modelos necesitan al menos `MIN_MODEL_OBSERVATIONS` observaciones en 30 días para calcular mediana. Las primeras ejecuciones llenan el historial; a partir de ahí aparecen las gangas.
+
+La migración incluye RLS activado sin políticas: la `anon key` no puede leer nada aunque se filtre; solo el servidor con la service role key accede.
+
+---
+
+## Activar Telegram
+
+1. Habla con [@BotFather](https://t.me/BotFather), crea un bot con `/newbot` y copia el token.
+2. Consigue el `chat_id`:
+   - Chat privado: envía un mensaje al bot y abre `https://api.telegram.org/bot<TOKEN>/getUpdates`; busca `"chat":{"id":...}`.
+   - Canal: añade el bot como administrador y usa el id del canal (`-100...`), o reenvía un mensaje del canal al bot y lee `getUpdates`.
+3. Define `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID`.
+4. Prueba con el botón **Escanear ahora** o con el cron. El resumen del escaneo indica cuántas alertas se enviaron o el motivo por el que se omitieron.
+
+Formato de alerta: descuento, título, precio, mediana y muestras, margen estimado (bruto y con comisión), fuente, vendedor, reputación, ubicación y enlace directo.
+
+---
+
+## Deploy en Vercel
+
+1. Sube el repositorio a GitHub (o usa `vercel` CLI).
+2. En [vercel.com/new](https://vercel.com/new) importa el repo. Si `mispricing-hunter` está dentro de otro repo, define **Root Directory** = `mispricing-hunter`. Framework: Next.js (detectado automáticamente).
+3. En **Environment Variables** añade las variables de la tabla anterior. Mínimo recomendado para producción:
+   - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
+   - `DASHBOARD_USER`, `DASHBOARD_PASSWORD`
+   - `CRON_SECRET` (por ejemplo `openssl rand -hex 24`)
+   - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
+   - `SCRAPE_QUERIES` con tus modelos objetivo
+4. Deploy. Abre la URL; el navegador pedirá usuario y contraseña (Basic Auth).
+5. **Cron**: `vercel.json` programa `/api/cron/scan` cada hora (`0 * * * *`). Vercel Cron añade automáticamente `Authorization: Bearer <CRON_SECRET>` cuando `CRON_SECRET` está definido en el proyecto.
+   - En plan Hobby, los crons de Vercel tienen frecuencia limitada (una vez al día) y las funciones tienen límite de duración. Las rutas ya declaran `maxDuration = 60`; si tu plan no permite 60 s, reduce `SCRAPE_QUERIES`, `SCRAPER_SOURCES` o `MAX_RESULTS_PER_SOURCE`, o dispara el cron desde fuera.
+   - Alternativa sin coste para cada 10-15 minutos: [cron-job.org](https://cron-job.org) o GitHub Actions con:
+     ```bash
+     curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://tu-app.vercel.app/api/cron/scan
+     ```
+   - En local sin credenciales, `curl http://localhost:3000/api/cron/scan` funciona para probar.
+6. El botón **Escanear ahora** del panel sirve para disparos manuales sin esperar al cron.
+
+### Notas de operación
+
+- Los marketplaces bloquean con frecuencia IPs de datacenter (Vercel, AWS): verás `HTTP 403`, verificación de cuenta o HTML sin anuncios en el resumen. Cada adaptador intenta el respaldo a API oficial si hay credenciales. Si ambos fallan, la fuente se omite y el escaneo continúa.
+- Los selectores HTML cambian: si una fuente devuelve 0 anuncios durante varios días, revisa su adaptador en `lib/sources/`.
+- La caché HTTP evita repetir la misma búsqueda dentro de los 10 minutos.
+- El panel y las rutas de datos quedan abiertos si `DASHBOARD_PASSWORD` está vacío; en producción define siempre contraseña.
+
+---
+
+## API
+
+| Método | Ruta | Auth | Uso |
+| --- | --- | --- | --- |
+| GET | `/` | Basic Auth (si hay `DASHBOARD_PASSWORD`) | Panel |
+| GET | `/api/dashboard` | Basic Auth | Datos del panel |
+| GET | `/api/history?model=...&currency=...` | Basic Auth | Histórico diario + mediana |
+| POST | `/api/purchases` | Basic Auth | Registrar compra |
+| PATCH | `/api/purchases/[id]` | Basic Auth | `status` (`open`/`sold`/`cancelled`), `salePrice`, `extraCosts`, `notes` |
+| POST | `/api/scan` | Basic Auth | Escaneo manual |
+| GET | `/api/cron/scan` | `Authorization: Bearer CRON_SECRET` | Escaneo programado |
+
+Ejemplo de compra:
+
+```bash
+curl -u admin:TU_PASSWORD -X POST http://localhost:3000/api/purchases \
+  -H 'Content-Type: application/json' \
+  -d '{"listingId":"ebay:123456789012","buyPrice":265,"extraCosts":15,"notes":"Envío asegurado"}'
+```
+
+---
+
+## Modelo de datos
+
+- `listings`: anuncio normalizado y puntuado (`median`, `sample_size`, `discount_pct`, `gross_margin`, `estimated_margin`, `is_deal`, `reputation_ok`, `status`, `alerted_at`).
+- `price_points`: un punto por anuncio y día (`unique(listing_id, observed_day)`); alimenta medianas e histórico.
+- `purchases`: compras, estado, precio de venta y notas; la ganancia se calcula en `lib/pnl.ts`.
+- `scrape_cache`: respuestas HTTP cacheadas con caducidad.
+- `app_meta`: `lastScanAt`, `lastScanSummary`, metadatos del seed.
+
+---
+
+## Legal y monetización
+
+El análisis completo está en [GRAY.md](./GRAY.md): qué es scraping de datos públicos, dónde está la zona gris exactamente (ToS, derechos de autor, protección de datos, reventa), matriz de riesgo por fuente, plan de monetización (suscripción 5-15 USD/mes, canal premium, afiliados, venta de la herramienta) y checklist de cumplimiento. Resumen: esto **no es asesoría legal**; úsalo con tasa baja, sin evadir bloqueos, sin revender datos crudos ni datos personales, y empieza por las fuentes con API oficial (eBay Browse API, MercadoLibre API).

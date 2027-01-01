@@ -1,0 +1,211 @@
+# PROGRESS.md — plan por fases, contratos y estado
+
+Regla de trabajo: primero PLAN (5 líneas + tipos/contratos), después BUILD. Un commit por fase tras auditoría.
+
+---
+
+## FASE 0 — BASE
+
+### Plan (5 líneas)
+1. Añadir `tsx` (devDependency gratuita) y script `npm test` con `node:test`.
+2. Crear `/api/health` público que devuelve `{ status: 'ok', mode, time, version }` sin tocar el middleware.
+3. Añadir tests base de normalización y scoring para que el runner arranque en verde.
+4. Ejecutar `npm install`, `npm run build`, `npm test` y `curl /api/health`.
+5. Auditar el diff, registrar el gate en `TELEMETRY.md` y hacer el commit inicial.
+
+### Contratos / tipos
+```ts
+// lib/types.ts
+export interface HealthResponse {
+  status: 'ok';
+  mode: StoreMode;   // 'demo' | 'supabase'
+  time: string;      // ISO-8601
+  version: string;   // package.json version
+}
+```
+Ruta: `GET /api/health` → 200 `application/json`; sin auth; `dynamic = 'force-dynamic'`.
+
+### Estado
+- [x] Plan escrito
+- [x] Build (`npm run build` OK)
+- [x] Gate (`npm test` 7/7, `/api/health` 200 `{status:"ok",mode:"demo",version:"1.0.0"}`)
+- [x] Auditoría (revisados health route, middleware, package.json y tests; `/api/health` queda fuera de `isProtected`)
+- [x] Commit inicial
+
+---
+
+## FASE 1 — FUENTES
+
+### Plan (5 líneas)
+1. Crear `src/scrapers/` con `Source { id, label, fetch, parse }` y mover ahí los 4 adaptadores.
+2. `fetch` devuelve payload (`html`/`api`/`blocked`, latencia, notas) y `parse` es puro y testeable.
+3. Fixtures HTML reales en `tests/fixtures` para MercadoLibre y eBay; tests de parseo y de fallo si cambia un selector.
+4. Pipeline: idempotencia por id externo + punto diario, estado `degraded` por fuente (meta + panel), log por ejecución en `TELEMETRY.md`.
+5. Proxy opcional por env (`SCRAPER_PROXY_URL`) con `undici` (gratuita); backoff con jitter ya existente; auditoría y commit.
+
+### Contratos / tipos
+```ts
+// src/scrapers/types.ts
+export interface SourceContext { query: string; maxResults: number; }
+export interface SourcePayload {
+  via: 'html' | 'api' | 'json-embed' | 'blocked';
+  body: string;
+  notes: string[];
+  blocked: boolean;
+  latencyMs: number;
+}
+export interface Source {
+  id: SourceId;
+  label: string;
+  fetch(context: SourceContext): Promise<SourcePayload>;
+  parse(payload: SourcePayload, context: SourceContext): RawListing[];
+}
+// app_meta: `sourceStatus:<id>` -> JSON { status: 'ok'|'degraded', items, at, latencyMs, message }
+```
+
+### Estado
+- [ ] Plan escrito
+- [ ] Build
+- [ ] Gate
+- [ ] Auditoría
+- [ ] Commit
+
+---
+
+## FASE 2 — CALIBRACIÓN
+
+### Plan (5 líneas)
+1. Añadir `zone`, `mad` y `robust_z` a tipos, almacenes y migración `0002`; agrupar mediana/MAD por modelo + moneda + zona.
+2. Cambiar la regla de ganga a z-score robusto (`DEAL_Z_THRESHOLD`, por defecto calibrado) manteniendo reputación y muestras mínimas.
+3. Dedupe por id externo + similitud de título/precio; filtro de accesorios, "para partes", lotes y envío no incluido.
+4. Seed demo con ≥5 modelos, 30 días de historial y zonas; script `scripts/evaluate-calibration.ts` con precisión, FP y cobertura.
+5. Script escribe cada corrida en `TELEMETRY.md`; calibrar umbral con los datos hasta precisión ≥ 0.5; auditoría y commit.
+
+### Contratos / tipos
+```ts
+// lib/scoring.ts
+export interface RobustStats { median: number; mad: number; scale: number; sampleSize: number; }
+export function robustStats(prices: number[]): RobustStats | null;
+export function robustZScore(median: number, mad: number, price: number): number;
+// Listing añade: zone: string; mad: number | null; robustZ: number | null;
+// PricePoint añade: zone: string;
+// EvaluationReport { threshold, precision, falsePositives, falsePositiveRate, coverage, positives, flagged, truePositives, samples }
+```
+
+### Estado
+- [ ] Plan escrito
+- [ ] Build
+- [ ] Gate
+- [ ] Auditoría
+- [ ] Commit
+
+---
+
+## FASE 3 — PRODUCTO
+
+### Plan (5 líneas)
+1. Landing pública en `/` con copy en español, demo de 5 gangas del almacén activo, contador de aciertos y CTA de suscripción.
+2. Mover el panel a `/panel`; auth con Supabase (email+contraseña) y fallback local de modo demo cuando no hay credenciales.
+3. Tabla `subscriptions` + límites de alertas por plan (`free`, `pro`, `business`).
+4. Webhook Lemon Squeezy con verificación HMAC SHA-256 (`X-Signature`), 200 válido / 401 inválido; checkout URL por env.
+5. Gate: alta local completa, webhook válido 200 e inválido 401, build y auditoría; commit.
+
+### Contratos / tipos
+```ts
+// lib/plans.ts
+export type PlanId = 'free' | 'pro' | 'business';
+export const PLAN_LIMITS: Record<PlanId, { alertsPerDay: number; label: string; priceUsd: number }>;
+// lib/auth.ts: AuthUser { id: string; email: string; plan: PlanId }
+// POST /api/webhooks/lemonsqueezy  header X-Signature = hex(HMAC_SHA256(rawBody, secret))
+//   eventos: order_created, subscription_created, subscription_updated, subscription_cancelled
+// /api/auth/signup, /api/auth/login, /api/auth/logout, GET /api/auth/me
+```
+
+### Estado
+- [ ] Plan escrito
+- [ ] Build
+- [ ] Gate
+- [ ] Auditoría
+- [ ] Commit
+
+---
+
+## FASE 4 — DISTRIBUCIÓN
+
+### Plan (5 líneas)
+1. Digest diario con las 3 mejores gangas (orden por z robusto y margen) y post automático al canal de Telegram.
+2. Webhook de Telegram `/api/telegram/webhook`: `/start` responde con enlace de suscripción y contador público de aciertos.
+3. Cron `/api/cron/digest` con `CRON_SECRET` y horario diario en `vercel.json`.
+4. Endpoint/plantilla de prueba para canal de prueba; contador público reutilizable en landing.
+5. Tests de formato y del handler `/start`; intento real marcado bloqueado si no hay token; auditoría y commit.
+
+### Contratos / tipos
+```ts
+// lib/distribution.ts
+export function buildDailyDigest(deals: Listing[], stats: PublicHitStats, limit?: number): string;
+export function buildStartReply(link: string, stats: PublicHitStats): string;
+export interface PublicHitStats { soldCount: number; realizedPnl: number; dealsAlerted: number; }
+// POST /api/telegram/webhook  Telegram Update { message: { chat: { id }, text } }
+// GET  /api/cron/digest
+```
+
+### Estado
+- [ ] Plan escrito
+- [ ] Build
+- [ ] Gate
+- [ ] Auditoría
+- [ ] Commit
+
+---
+
+## FASE 5 — VERTICALES
+
+### Plan (5 líneas)
+1. `config/categories.yaml` con categorías (id, nombre, keywords, modelos, rango de precio, zonas, umbral z, activa).
+2. `lib/categories.ts` carga el YAML (paquete `yaml`, gratuito) y resuelve la categoría de cada anuncio por título/modelo/precio/zona.
+3. Scoring usa el umbral z de la categoría si existe; migración `0003` mueve los datos actuales a la primera categoría (`tech`).
+4. Incluir `config/**` en el trazado de Vercel (`outputFileTracingIncludes`).
+5. Test de "añadir categoría nueva sin tocar código" con YAML en memoria; auditoría y commit.
+
+### Contratos / tipos
+```ts
+// config/categories.yaml
+// - id: tech | name | keywords: [] | models: [] | price_range: { min, max } | zones: [] | z_threshold | enabled
+// lib/categories.ts
+export interface CategoryConfig { id: string; name: string; keywords: string[]; models: string[]; priceMin: number; priceMax: number; zones: string[]; zThreshold: number | null; enabled: boolean; }
+export function parseCategories(yamlText: string): CategoryConfig[];
+export function resolveCategory(input: { title: string; modelKey: string; price: number; zone: string }, categories?: CategoryConfig[]): CategoryConfig | null;
+```
+
+### Estado
+- [ ] Plan escrito
+- [ ] Build
+- [ ] Gate
+- [ ] Auditoría
+- [ ] Commit
+
+---
+
+## FASE 6 — DESPLIEGUE
+
+### Plan (5 líneas)
+1. `vercel.json` con crons cada 10 minutos (`*/10 * * * *`) para scan y digest diario.
+2. Revisar checklist de variables de producción y documentar comando de deploy/dominio en README.
+3. Verificar build de producción y endpoints locales (`/api/health`, landing, panel, cron con secreto).
+4. Intentar deploy con Vercel CLI/token si existe; si no, dejarlo como bloqueo degradado con instrucciones exactas.
+5. Prueba de envío real a canal de Telegram si hay token; si no, degradado; auditoría y commit final.
+
+### Contratos / tipos
+Sin tipos nuevos. Config: `vercel.json` crons `*/10 * * * *` (scan) y `0 13 * * *` (digest).
+
+### Estado
+- [ ] Plan escrito
+- [ ] Build
+- [ ] Gate
+- [ ] Auditoría
+- [ ] Commit
+
+---
+
+## Reporte de gates
+Ver `TELEMETRY.md`.

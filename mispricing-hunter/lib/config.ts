@@ -1,0 +1,114 @@
+// Lee la configuración desde variables de entorno en cada llamada.
+// Así el mismo build funciona en local, en Vercel y en modo demo sin credenciales.
+
+import type { StoreMode } from './types';
+
+function num(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) ? parsed : fallback;
+}
+
+function int(name: string, fallback: number): number {
+  return Math.round(num(name, fallback));
+}
+
+function bool(name: string, fallback: boolean): boolean {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  return ['1', 'true', 'yes', 'on', 'si', 'sí'].includes(raw.trim().toLowerCase());
+}
+
+function list(name: string, fallback: string[]): string[] {
+  const raw = process.env[name];
+  if (!raw) return fallback;
+  return raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+export interface AppConfig {
+  mode: StoreMode;
+  supabaseUrl: string;
+  supabaseServiceRoleKey: string;
+  dashboardUser: string;
+  dashboardPassword: string;
+  cronSecret: string;
+  telegramBotToken: string;
+  telegramChatId: string;
+  medianWindowDays: number;
+  dealDiscountThreshold: number;
+  minSellerReputation: number;
+  minModelObservations: number;
+  resaleFeePct: number;
+  scraperSources: string[];
+  scrapeQueries: string[];
+  meliSite: string;
+  ebayDomain: string;
+  wallapopLat: number;
+  wallapopLng: number;
+  wallapopRadius: number;
+  enableFbMarketplace: boolean;
+  respectRobots: boolean;
+  meliAccessToken: string;
+  ebayClientId: string;
+  ebayClientSecret: string;
+  ebayAccessToken: string;
+  cacheTtlSeconds: number;
+  domainRateLimitMs: number;
+  httpMaxRetries: number;
+  httpTimeoutMs: number;
+  maxResultsPerSource: number;
+}
+
+export function getConfig(): AppConfig {
+  const supabaseUrl = (process.env.SUPABASE_URL ?? '').trim();
+  const supabaseServiceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim();
+  const hasSupabase = Boolean(supabaseUrl && supabaseServiceRoleKey);
+
+  return {
+    mode: hasSupabase ? 'supabase' : 'demo',
+    supabaseUrl,
+    supabaseServiceRoleKey,
+    dashboardUser: process.env.DASHBOARD_USER?.trim() || 'admin',
+    dashboardPassword: process.env.DASHBOARD_PASSWORD ?? '',
+    cronSecret: process.env.CRON_SECRET ?? '',
+    telegramBotToken: (process.env.TELEGRAM_BOT_TOKEN ?? '').trim(),
+    telegramChatId: (process.env.TELEGRAM_CHAT_ID ?? '').trim(),
+    medianWindowDays: int('MEDIAN_WINDOW_DAYS', 30),
+    dealDiscountThreshold: num('DEAL_DISCOUNT_THRESHOLD', 0.35),
+    minSellerReputation: num('MIN_SELLER_REPUTATION', 70),
+    minModelObservations: int('MIN_MODEL_OBSERVATIONS', 3),
+    resaleFeePct: num('RESALE_FEE_PCT', 0.13),
+    scraperSources: list('SCRAPER_SOURCES', ['mercadolibre', 'wallapop', 'ebay']),
+    scrapeQueries: list('SCRAPE_QUERIES', [
+      'iphone 13 128gb',
+      'macbook air m1',
+      'playstation 5',
+      'rtx 3060',
+    ]),
+    meliSite: (process.env.MELI_SITE ?? 'MLM').trim().toUpperCase(),
+    ebayDomain: (process.env.EBAY_DOMAIN ?? 'ebay.com').trim().toLowerCase(),
+    wallapopLat: num('WALLAPOP_LAT', 40.4168),
+    wallapopLng: num('WALLAPOP_LNG', -3.7038),
+    wallapopRadius: int('WALLAPOP_RADIUS', 50000),
+    enableFbMarketplace: bool('ENABLE_FB_MARKETPLACE', false),
+    respectRobots: bool('RESPECT_ROBOTS', false),
+    meliAccessToken: (process.env.MELI_ACCESS_TOKEN ?? '').trim(),
+    ebayClientId: (process.env.EBAY_CLIENT_ID ?? '').trim(),
+    ebayClientSecret: (process.env.EBAY_CLIENT_SECRET ?? '').trim(),
+    ebayAccessToken: (process.env.EBAY_ACCESS_TOKEN ?? '').trim(),
+    cacheTtlSeconds: int('CACHE_TTL_MINUTES', 10) * 60,
+    domainRateLimitMs: int('DOMAIN_RATE_LIMIT_MS', 2000),
+    httpMaxRetries: Math.max(1, int('HTTP_MAX_RETRIES', 3)),
+    httpTimeoutMs: int('HTTP_TIMEOUT_MS', 15000),
+    maxResultsPerSource: int('MAX_RESULTS_PER_SOURCE', 30),
+  };
+}
+
+export function telegramConfigured(): boolean {
+  const cfg = getConfig();
+  return Boolean(cfg.telegramBotToken && cfg.telegramChatId);
+}
