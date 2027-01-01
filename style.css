@@ -1,0 +1,98 @@
+:root {
+  --bg: #0b0c10;
+  --surface: #12141e;
+  --text: #e8eaed;
+  --muted: #9aa0aa;
+  --accent: #7c5cff;
+  --accent-hover: #9b87ff;
+  --border: #242632;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+  min-height: 100vh;
+}
+a { color: var(--accent); text-decoration: none; }
+.container { max-width: 1000px; margin: 0 auto; padding: 0 20px; }
+.btn {
+  display: inline-block;
+  padding: 12px 24px;
+  border-radius: 8px;
+  font-weight: 600;
+  border: none;
+  cursor: pointer;
+  font-size: 1rem;
+  transition: transform 0.1s, opacity 0.2s;
+}
+.btn:active { transform: scale(0.98); }
+.btn-primary { background: var(--accent); color: #fff; }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-outline { background: transparent; color: var(--text); border: 2px solid var(--border); }
+.btn-outline:hover { border-color: var(--accent); }
+.btn-block { width: 100%; }
+.badge {
+  display: inline-block;
+  font-size: 0.75rem;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #fff;
+  margin-bottom: 8px;
+}
+
+.site-header { background: var(--surface); border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 10; }
+.header-inner { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; }
+.brand { font-weight: 700; font-size: 1.25rem; letter-spacing: 0.5px; }
+.nav a { color: var(--muted); margin-left: 24px; font-size: 0.95rem; }
+.nav a:hover { color: var(--text); }
+
+.hero { padding: 96px 20px; text-align: center; background: linear-gradient(180deg, #0f111a 0%, #0b0c10 100%); }
+.hero-inner { max-width: 720px; margin: 0 auto; }
+.hero h1 { font-size: 2.5rem; line-height: 1.2; margin-bottom: 16px; letter-spacing: -0.5px; }
+.hero p { color: var(--muted); font-size: 1.125rem; margin-bottom: 24px; max-width: 560px; margin-left: auto; margin-right: auto; }
+.hero-actions { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; }
+
+.beneficios, .precios, .contacto { padding: 80px 20px; }
+.beneficios { background: var(--surface); }
+h2 { font-size: 1.75rem; margin-bottom: 8px; text-align: center; }
+.grid { display: grid; gap: 20px; }
+.grid-3 { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.card { background: #0f111a; border: 1px solid var(--border); border-radius: 12px; padding: 24px; }
+.card h3 { font-size: 1.25rem; margin-bottom: 10px; }
+.card p { color: var(--muted); font-size: 0.95rem; margin-bottom: 16px; }
+.card ul { list-style: none; color: var(--muted); font-size: 0.95rem; margin-bottom: 20px; }
+.card ul li { margin-bottom: 8px; padding-left: 20px; position: relative; }
+.card ul li::before { content: "✓"; color: var(--accent); position: absolute; left: 0; }
+.featured { border-color: var(--accent); position: relative; }
+.price { font-size: 2rem; font-weight: 700; margin-bottom: 4px; }
+.price span { font-size: 1rem; font-weight: 400; color: var(--muted); }
+
+.contacto { max-width: 640px; margin: 80px auto; }
+.contact-form { display: grid; gap: 14px; }
+.form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+input, select, textarea {
+  width: 100%;
+  background: #0f111a;
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 12px 14px;
+  border-radius: 8px;
+  font-size: 1rem;
+}
+input:focus, select:focus, textarea:focus { outline: 2px solid var(--accent); border-color: transparent; }
+.form-msg { margin-top: 10px; font-size: 0.95rem; color: var(--accent); min-height: 1.2em; }
+
+.site-footer { background: var(--surface); border-top: 1px solid var(--border); padding: 40px 20px; text-align: center; color: var(--muted); font-size: 0.9rem; }
+
+@media (max-width: 640px) {
+  .hero h1 { font-size: 1.8rem; }
+  .form-row { grid-template-columns: 1fr; }
+  .header-inner { flex-direction: column; gap: 12px; align-items: flex-start; }
+  .nav { margin-top: 8px; }
+  .nav a { margin-left: 0; margin-right: 16px; }
+}
