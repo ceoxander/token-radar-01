@@ -254,6 +254,15 @@ export function getSiteUrl(): string; // APP_URL | NEXT_PUBLIC_APP_URL | http://
 - El repo mezclaba el proyecto viejo **token-radar** (`dashboard/`, `lib/`, `main.ts`, `vendor/`, `screenshots/`, `.makefun/`) con el MVP de `mispricing-hunter/` y la landing de la raíz. Limpieza hecha en commit aparte `c90a2cb` (11 ficheros borrados); `submission` realineada con `main` en el mismo hash.
 - **Cron no verificado**: la URL temporal `https://rushing-kazoo-eb5xfw2.tmp.now` caducó (`/api/health` → HTTP 307 a `https://vercel.com/deployment-expired`). No se lanzó el run de `cron.yml`; `APP_URL` es temporal y hay que sustituirla tras el deploy real. Detalle en `BLOCKERS.md` (B-004) y `CREDENCIALES.md`.
 
+**Deploy de producción y cron verificado (2027-01-01):**
+- Vercel CLI 69.12.0 instalada; sesión iniciada como `youngxandr-4005` (cuenta con plan Hobby). Proyecto `mispricing-hunter` enlazado en el equipo `xander-acba`.
+- Primer deploy falló: el plan Hobby solo admite crons diarios y `vercel.json` pedía `*/10 * * * *`. Mitigación aplicada: en `vercel.json` queda solo el digest diario (`0 12 * * *`); el escaneo cada 10 minutos lo hace GitHub Actions (`cron.yml`, sin cambios en `schedule`).
+- Deploy de producción OK: `https://mispricing-hunter.vercel.app` (`/api/health` → 200 `mode=demo`; `/` 200; `/panel` 307 → `/login`).
+- Variables de Vercel (producción): `APP_URL=https://mispricing-hunter.vercel.app`, `CRON_SECRET` (nuevo, 64 hex) y `AUTH_SECRET` (24 bytes hex). Secretos de GitHub actualizados: `APP_URL` y `CRON_SECRET`. Redesplegado después de cargar las variables.
+- `cron.yml` fallaba con `working directory .../mispricing-hunter no such file or directory`: el job no hace checkout y el `defaults.run.working-directory` apuntaba a la carpeta del subproyecto. Corregido en `bab2203` (se quitó el `working-directory`; `schedule` intacto).
+- Runs verificados: `scan` `53137552585` verde (HTTP 200; modo demo; 50 anuncios; 15 gangas; fuentes reales bloqueadas, ver B-002) y `digest` `53137627891` verde (HTTP 200; envío omitido: Telegram no configurado, ver B-005).
+- Pendiente: conectar el repo de GitHub al proyecto de Vercel (`vercel git connect` falló por falta de Login Connection) para auto-deploy en cada push; dominio propio opcional.
+
 ---
 
 ## Reporte de gates

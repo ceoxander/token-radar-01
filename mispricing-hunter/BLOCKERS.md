@@ -26,10 +26,11 @@ Formato: fase · bloqueo · impacto · mitigación · cómo desbloquear.
 - **Mitigación:** `GET /api/cron/digest` (cron diario `0 12 * * *`) y `POST /api/telegram/webhook` implementados y probados; 33/33 tests; contador público visible en landing, digest y `/start`.
 - **Desbloquear:** definir `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` (y opcional `TELEGRAM_WEBHOOK_SECRET`), registrar `setWebhook`, ejecutar el digest una vez y confirmar el post en el canal.
 
-## B-004 · Fase 6 · Sin deploy de producción, crons ni dominio
-- **Bloqueo:** no hay `VERCEL_TOKEN` ni sesión de Vercel CLI (`vercel whoami` → `Logged out`); los deploys anónimos no admiten crons (`Anonymous deployments cannot define cron jobs`) y expiran en ~1 hora. Tampoco hay dominio propio.
-- **Impacto:** existe solo una URL temporal anónima de demostración (`https://rushing-kazoo-eb5xfw2.tmp.now`, expira en ~58 min, modo demo, sin crons ni variables); no se pueden verificar crons de producción ni dominio.
-- **Cron no verificado (2027-01-01):** tras el merge fast-forward a `main`, `.github/workflows/cron.yml` está en la rama por defecto y `gh workflow list` lo muestra activo (junto a `CI`). Aun así, el cron **no se ha lanzado ni verificado**: la URL temporal caducó y `/api/health` responde HTTP 307 → `https://vercel.com/deployment-expired`. No se lanzó `workflow_dispatch` para no dejar un run fallido; el `schedule` activo (`*/10 * * * *` y `0 12 * * *`) fallará en cada disparo mientras `APP_URL` apunte a una URL caducada.
-- **Mitigación:** `vercel.json` listo con `/api/cron/scan` `*/10 * * * *` y `/api/cron/digest` `0 12 * * *`; checklist de variables, migraciones 0001-0004, dominio, setWebhook y Lemon Squeezy documentados en README; límite de crons de Vercel Hobby documentado con alternativa gratuita (GitHub Actions o cron-job.org cada 10 min).
-- **Desbloquear:** `npx vercel login` o `VERCEL_TOKEN`, cargar variables de producción, ejecutar `npx vercel --prod` y añadir el dominio. Nota: los crons cada 10 min requieren Vercel Pro o la alternativa gratuita documentada.
+## B-004 · Fase 6 · Sin dominio propio ni auto-deploy desde Git (deploy ya hecho)
+- **Bloqueo:** no hay dominio propio y la conexión GitHub→Vercel falló (`vercel git connect`: falta Login Connection en la cuenta).
+- **Estado (2027-01-01):** deploy de producción hecho por CLI en `https://mispricing-hunter.vercel.app` (Vercel, plan Hobby, equipo `xander-acba`, proyecto `mispricing-hunter`). Variables cargadas: `APP_URL`, `CRON_SECRET`, `AUTH_SECRET`. Secretos de GitHub `APP_URL` y `CRON_SECRET` actualizados. Cron verificado: `scan` run `53137552585` verde (HTTP 200) y `digest` run `53137627891` verde (HTTP 200).
+- **Plan Hobby:** solo admite crons diarios, así que `vercel.json` queda con el digest diario (`0 12 * * *`); el escaneo cada 10 minutos lo hace GitHub Actions (`cron.yml`, schedule `*/10 * * * *` y `0 12 * * *`). Para volver a poner el escaneo en Vercel hace falta plan Pro (~20 USD/mes).
+- **Impacto:** cada deploy es manual (`vercel deploy --prod --yes`). La app sigue en modo demo: sin Supabase, sin Telegram y sin pagos.
+- **Mitigación:** deploy por CLI documentado en README; `vercel git connect` pendiente.
+- **Desbloquear:** añadir Login Connection de GitHub en Vercel y ejecutar `vercel git connect`; opcional: dominio propio y actualizar `APP_URL`; opcional: plan Pro para crons de 10 min en Vercel.
 

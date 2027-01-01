@@ -50,8 +50,20 @@ Repositorio: `ceoxander/token-radar-01` (rama `main`, tras el merge fast-forward
 
 | Secreto | Estado | Nota |
 | --- | --- | --- |
-| `CRON_SECRET` | configurado | 64 hex; solo se registran los 4 primeros caracteres (`3702`). |
-| `APP_URL` | configurado (temporal, caducado) | `https://rushing-kazoo-eb5xfw2.tmp.now` — deploy anónimo temporal de Vercel (`mode=demo`). Ya caducó: `/api/health` responde HTTP 307 → `https://vercel.com/deployment-expired`. **Hay que sustituirlo** por la URL de producción con `gh secret set APP_URL --body "<url>"` cuando exista el deploy real. El cron no está verificado hasta entonces. |
+| `CRON_SECRET` | configurado (regenerado 2027-01-01) | 64 hex; mismo valor en el secreto de GitHub y en la variable `CRON_SECRET` de Vercel (producción). Valor oculto; no se registra aquí. |
+| `APP_URL` | configurado (producción) | `https://mispricing-hunter.vercel.app` — deploy de producción en Vercel (plan Hobby). **Sustituir** con `gh secret set APP_URL --body "<url>"` si se añade un dominio propio. |
+
+## Variables de la app en Vercel (producción, 2027-01-01)
+
+Proyecto `mispricing-hunter` (equipo `xander-acba`). Configuradas con `vercel env add`:
+
+| Variable | Valor / nota |
+| --- | --- |
+| `APP_URL` | `https://mispricing-hunter.vercel.app` |
+| `CRON_SECRET` | 64 hex, igual que el secreto de GitHub Actions. |
+| `AUTH_SECRET` | 24 bytes hex, para firmar cookies del modo demo. |
+
+Faltan (opcionales hasta tener credenciales): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_CHANNEL_ID`, `TELEGRAM_WEBHOOK_SECRET`, `DASHBOARD_USER`, `DASHBOARD_PASSWORD`, `LEMONSQUEEZY_*`.
 
 ## Si falta un secreto
 
