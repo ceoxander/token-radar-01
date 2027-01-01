@@ -1,3 +1,4 @@
+import { requirePanelAccess } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 
@@ -10,6 +11,8 @@ function toNumber(value: unknown): number | null {
 }
 
 export async function POST(request: NextRequest) {
+  const access = await requirePanelAccess();
+  if (!access.ok) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   try {
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body) {

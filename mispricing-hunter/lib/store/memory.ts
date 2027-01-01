@@ -13,12 +13,14 @@ import type {
   Purchase,
   Store,
   StoreMode,
+  Subscription,
 } from '../types';
 
 interface MemoryState {
   listings: Map<string, Listing>;
   pricePoints: PricePoint[];
   purchaseMap: Map<string, Purchase>;
+  subscriptionMap: Map<string, Subscription>;
   cache: Map<string, { body: string; expiresAt: number }>;
   meta: Map<string, string>;
   seeded: boolean;
@@ -36,6 +38,7 @@ function state(): MemoryState {
       listings: new Map(),
       pricePoints: [],
       purchaseMap: new Map(),
+      subscriptionMap: new Map(),
       cache: new Map(),
       meta: new Map(),
       seeded: false,
@@ -223,5 +226,31 @@ export class MemoryStore implements Store {
 
   async setMeta(key: string, value: string): Promise<void> {
     state().meta.set(key, value);
+  }
+
+  async getSubscription(email: string): Promise<Subscription | null> {
+    const subs = state().subscriptionMap;
+    const sub = subs.get(email.trim().toLowerCase());
+    return sub ? { ...sub } : null;
+  }
+
+  async upsertSubscription(subscription: Subscription): Promise<Subscription> {
+    const subs = state().subscriptionMap;
+    const email = subscription.email.trim().toLowerCase();
+    const current = subs.get(email);
+    const now = new Date().toISOString();
+    const stored: Subscription = {
+      ...subscription,
+      email,
+      id: current?.id || subscription.id || randomUUID(),
+      createdAt: current?.createdAt || subscription.createdAt || now,
+      updatedAt: now,
+    };
+    subs.set(email, stored);
+    return { ...stored };
+  }
+
+  async listSubscriptions(): Promise<Subscription[]> {
+    return Array.from(state().subscriptionMap.values()).map((sub) => ({ ...sub }));
   }
 }

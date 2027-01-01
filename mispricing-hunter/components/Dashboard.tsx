@@ -73,7 +73,13 @@ function dominantCurrency(listings: Listing[]): string {
   return sorted[0]?.[0] ?? 'USD';
 }
 
-export default function Dashboard({ initialData }: { initialData: DashboardData }) {
+export default function Dashboard({
+  initialData,
+  userEmail = null,
+}: {
+  initialData: DashboardData;
+  userEmail?: string | null;
+}) {
   const [data, setData] = useState<DashboardData>(initialData);
   const [search, setSearch] = useState('');
   const [sourceFilter, setSourceFilter] = useState('all');
@@ -350,6 +356,10 @@ export default function Dashboard({ initialData }: { initialData: DashboardData 
           </div>
 
           <div className="ml-auto flex flex-wrap items-center gap-3 text-xs text-slate-400">
+            <a href="/" className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-medium text-slate-300 transition hover:border-slate-500 hover:text-slate-100">
+              Inicio
+            </a>
+            {userEmail && <span className="hidden md:inline">{userEmail}</span>}
             <span className="hidden sm:inline">Último escaneo: {formatDateTime(lastScan)}</span>
             <span
               className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 ${
@@ -380,6 +390,15 @@ export default function Dashboard({ initialData }: { initialData: DashboardData 
               className="rounded-lg bg-emerald-500 px-3 py-1.5 font-semibold text-emerald-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-60"
             >
               {scanning ? 'Escaneando fuentes…' : 'Escanear ahora'}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                void fetch('/api/auth/logout', { method: 'POST' }).finally(() => window.location.assign('/'));
+              }}
+              className="rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 font-medium text-slate-300 transition hover:border-rose-500/50 hover:text-rose-300"
+            >
+              Salir
             </button>
           </div>
         </div>

@@ -4,6 +4,29 @@ export type SourceId = 'mercadolibre' | 'wallapop' | 'ebay' | 'fbmarketplace' | 
 export type StoreMode = 'demo' | 'supabase';
 export type ListingStatus = 'active' | 'bought' | 'discarded';
 export type PurchaseStatus = 'open' | 'sold' | 'cancelled';
+export type SubscriptionStatus = 'active' | 'cancelled' | 'past_due';
+
+/** Plan de suscripción de un usuario (tabla `subscriptions`). */
+export interface Subscription {
+  id: string;
+  email: string;
+  userId: string | null;
+  plan: 'free' | 'pro' | 'business';
+  status: SubscriptionStatus;
+  provider: string;
+  providerSubscriptionId: string | null;
+  telegramChatId: string | null;
+  currentPeriodEnd: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+/** Usuario autenticado (sesión Supabase o modo demo). */
+export interface AuthUser {
+  id: string;
+  email: string;
+  plan: 'free' | 'pro' | 'business';
+}
 
 /** Anuncio tal como lo entrega un adaptador, antes de normalizar y puntuar. */
 export interface RawListing {
@@ -145,6 +168,9 @@ export interface Store {
   updatePurchase(id: string, patch: Partial<Purchase>): Promise<Purchase | null>;
   getMeta(): Promise<Record<string, string>>;
   setMeta(key: string, value: string): Promise<void>;
+  getSubscription(email: string): Promise<Subscription | null>;
+  upsertSubscription(subscription: Subscription): Promise<Subscription>;
+  listSubscriptions(): Promise<Subscription[]>;
 }
 
 /** Resumen de una ejecución del pipeline. */

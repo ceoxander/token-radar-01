@@ -33,6 +33,7 @@ export interface AppConfig {
   mode: StoreMode;
   supabaseUrl: string;
   supabaseServiceRoleKey: string;
+  supabaseAnonKey: string;
   dashboardUser: string;
   dashboardPassword: string;
   cronSecret: string;
@@ -74,6 +75,7 @@ export function getConfig(): AppConfig {
     mode: hasSupabase ? 'supabase' : 'demo',
     supabaseUrl,
     supabaseServiceRoleKey,
+    supabaseAnonKey: (process.env.SUPABASE_ANON_KEY ?? '').trim(),
     dashboardUser: process.env.DASHBOARD_USER?.trim() || 'admin',
     dashboardPassword: process.env.DASHBOARD_PASSWORD ?? '',
     cronSecret: process.env.CRON_SECRET ?? '',

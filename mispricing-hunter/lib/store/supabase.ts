@@ -12,7 +12,10 @@ import type {
   PurchaseStatus,
   Store,
   StoreMode,
+  Subscription,
+  SubscriptionStatus,
 } from '../types';
+import { normalizePlan } from '../plans';
 
 type Row = Record<string, unknown>;
 
@@ -125,6 +128,36 @@ function purchaseFromRow(row: Row): Purchase {
     roiPct: null,
     expectedProfit: null,
   });
+}
+
+function subscriptionFromRow(row: Row): Subscription {
+  return {
+    id: String(row.id),
+    email: String(row.email),
+    userId: toText(row.user_id),
+    plan: normalizePlan(row.plan),
+    status: String(row.status ?? 'active') as SubscriptionStatus,
+    provider: String(row.provider ?? 'manual'),
+    providerSubscriptionId: toText(row.provider_subscription_id),
+    telegramChatId: toText(row.telegram_chat_id),
+    currentPeriodEnd: toText(row.current_period_end),
+    createdAt: String(row.created_at),
+    updatedAt: String(row.updated_at),
+  };
+}
+
+function subscriptionToRow(sub: Subscription): Row {
+  return {
+    email: sub.email,
+    user_id: sub.userId,
+    plan: sub.plan,
+    status: sub.status,
+    provider: sub.provider,
+    provider_subscription_id: sub.providerSubscriptionId,
+    telegram_chat_id: sub.telegramChatId,
+    current_period_end: sub.currentPeriodEnd,
+    updated_at: new Date().toISOString(),
+  };
 }
 
 function pricePointFromRow(row: Row): PricePoint {
@@ -356,5 +389,32 @@ export class SupabaseStore implements Store {
       .from('app_meta')
       .upsert({ key, value, updated_at: new Date().toISOString() }, { onConflict: 'key' });
     if (error) throw new Error(`setMeta: ${error.message}`);
+  }
+
+  async getSubscription(email: string): Promise<Subscription | null> {
+    const { data, error } = await this.client
+      .from('subscriptions')
+      .select('*')
+      .eq('email', email.trim().toLowerCase())
+      .maybeSingle();
+    if (error) throw new Error(`getSubscription: ${error.message}`);
+    return data ? subscriptionFromRow(data as Row) : null;
+  }
+
+  async upsertSubscription(subscription: Subscription): Promise<Subscription> {
+    const row = subscriptionToRow(subscription);
+    const { data, error } = await this.client
+      .from('subscriptions')
+      .upsert(row, { onConflict: 'email' })
+      .select('*')
+      .single();
+    if (error) throw new Error(`upsertSubscription: ${error.message}`);
+    return subscriptionFromRow(data as Row);
+  }
+
+  async listSubscriptions(): Promise<Subscription[]> {
+    const { data, error } = await this.client.from('subscriptions').select('*').limit(1000);
+    if (error) throw new Error(`listSubscriptions: ${error.message}`);
+    return (data ?? []).map((row) => subscriptionFromRow(row as Row));
   }
 }

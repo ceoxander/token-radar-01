@@ -9,6 +9,7 @@ Este archivo lo escriben el pipeline (`src/scrapers/telemetry.ts`), el script de
 | 0 | `npm install && npm run build && npm test` en verde, `/api/health` 200 | ✅ | `npm test` 7/7; build OK; `GET /api/health` 200 en local (modo demo) |
 | 1 | 2 adaptadores con fixture, selector roto falla, 2 ejecuciones sin duplicar | ✅ | 16/16 tests (`tests/scrapers.test.ts`); fixtures ML/eBay; idempotencia en `MemoryStore`; `/api/scan` deja `sourceStatus` degradado/bloqueado y filas en TELEMETRY.md |
 | 2 | Precisión mínima 0.5 medida por el script sobre datos guardados | ✅ | `npm run evaluate`: precisión 1.000, FP 0, cobertura 1.000 (15/15), 10 modelos, 50 muestras; z calibrado=3.0; 21/21 tests |
+| 3 | Alta local completa + webhook Lemon Squeezy 200/401 | ✅ (fallback demo) | Alta demo 201 con cookie de sesión y `/api/auth/me` 200; `/panel` 200 con cookie / 307 sin ella; webhook HMAC: 401 sin firma y con firma inválida, 200 con firma válida activando plan Pro. Supabase Auth, migración 0003 y pago real pendientes por B-001 |
 
 ## Ejecuciones de scraping
 

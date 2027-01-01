@@ -15,6 +15,7 @@ import {
 } from './scoring';
 import { getSources } from '../src/scrapers';
 import { appendTelemetryRows, buildRow, SCRAPER_TABLE_HEADER } from '../src/scrapers/telemetry';
+import { alertsRemaining } from './plans';
 import { getStore } from './store';
 import { formatDealAlert, sendTelegramMessage } from './telegram';
 import type {
@@ -329,16 +330,52 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   if (freshDeals.length > 0) {
     if (store.mode === 'demo') {
       skipped = 'Modo demo: no se envían alertas de Telegram con datos sintéticos';
-    } else if (!telegramConfigured()) {
-      skipped = 'Telegram no configurado: define TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID';
     } else {
-      for (const deal of freshDeals.slice(0, MAX_ALERTS_PER_SCAN)) {
-        const result = await sendTelegramMessage(formatDealAlert(deal, cfg.resaleFeePct));
-        if (result.ok) {
-          sent += 1;
-          await store.markAlerted([deal.id], new Date().toISOString());
-        } else {
-          failed += 1;
+      // Suscriptores activos con chat de Telegram: cada uno recibe hasta el límite diario de su plan.
+      const subscriptions = await store.listSubscriptions();
+      const recipients = subscriptions.filter((sub) => sub.status === 'active' && Boolean(sub.telegramChatId));
+
+      if (recipients.length > 0 && cfg.telegramBotToken) {
+        const dayKey = nowIso.slice(0, 10);
+        const delivered = new Set<string>();
+        for (const recipient of recipients) {
+          const usageKey = `alertUsage:${recipient.email}:${dayKey}`;
+          const metaNow = await store.getMeta();
+          const used = Number(metaNow[usageKey] ?? 0) || 0;
+          const remaining = alertsRemaining(recipient.plan, used);
+          if (remaining <= 0) continue;
+          let usedNow = used;
+          for (const deal of freshDeals.slice(0, remaining)) {
+            const result = await sendTelegramMessage(
+              formatDealAlert(deal, cfg.resaleFeePct),
+              recipient.telegramChatId ?? undefined,
+            );
+            if (result.ok) {
+              sent += 1;
+              usedNow += 1;
+              delivered.add(deal.id);
+            } else {
+              failed += 1;
+            }
+          }
+          await store.setMeta(usageKey, String(usedNow));
+        }
+        if (delivered.size > 0) {
+          await store.markAlerted(Array.from(delivered), new Date().toISOString());
+        }
+        if (sent === 0 && failed > 0) skipped = 'Fallo al enviar alertas a los suscriptores';
+      } else if (!telegramConfigured()) {
+        skipped = 'Telegram no configurado: define TELEGRAM_BOT_TOKEN y TELEGRAM_CHAT_ID';
+      } else {
+        // Sin suscriptores: el canal del propietario recibe hasta MAX_ALERTS_PER_SCAN por escaneo.
+        for (const deal of freshDeals.slice(0, MAX_ALERTS_PER_SCAN)) {
+          const result = await sendTelegramMessage(formatDealAlert(deal, cfg.resaleFeePct));
+          if (result.ok) {
+            sent += 1;
+            await store.markAlerted([deal.id], new Date().toISOString());
+          } else {
+            failed += 1;
+          }
         }
       }
     }

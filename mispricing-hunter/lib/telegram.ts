@@ -11,10 +11,11 @@ export interface TelegramResult {
   error?: string;
 }
 
-/** Envía un mensaje de texto plano al chat configurado. */
-export async function sendTelegramMessage(text: string): Promise<TelegramResult> {
+/** Envía un mensaje de texto plano al chat indicado (o al TELEGRAM_CHAT_ID por defecto). */
+export async function sendTelegramMessage(text: string, chatIdOverride?: string): Promise<TelegramResult> {
   const cfg = getConfig();
-  if (!cfg.telegramBotToken || !cfg.telegramChatId) {
+  const chatId = (chatIdOverride ?? '').trim() || cfg.telegramChatId;
+  if (!cfg.telegramBotToken || !chatId) {
     return { ok: false, error: 'Telegram no configurado (TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID)' };
   }
 
@@ -23,7 +24,7 @@ export async function sendTelegramMessage(text: string): Promise<TelegramResult>
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        chat_id: cfg.telegramChatId,
+        chat_id: chatId,
         text,
         disable_web_page_preview: false,
       }),

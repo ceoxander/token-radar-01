@@ -122,11 +122,11 @@ export const PLAN_LIMITS: Record<PlanId, { alertsPerDay: number; label: string; 
 ```
 
 ### Estado
-- [ ] Plan escrito
-- [ ] Build
-- [ ] Gate
-- [ ] Auditoría
-- [ ] Commit
+- [x] Plan escrito
+- [x] Build (`npm run build` OK; 27/27 tests)
+- [x] Gate (alta local 201+sesión; `/panel` 200 con cookie y 307→`/login` sin ella; `/api/dashboard` 401 sin auth; webhook firma válida 200 y plan Pro activado, firma inválida/ausente 401; landing `/` 200 con 5 gangas y planes; Basic Auth propietario 200)
+- [x] Auditoría (revisados middleware eliminado, guards en rutas privadas, `lib/auth.ts` sin filtrar service key, landing sin vendedor/ubicación, webhook valida firma antes de parsear, cuotas por plan en pipeline)
+- [x] Commit
 
 ---
 

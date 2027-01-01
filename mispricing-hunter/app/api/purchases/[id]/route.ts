@@ -1,3 +1,4 @@
+import { requirePanelAccess } from '@/lib/auth';
 import { NextRequest, NextResponse } from 'next/server';
 import { getStore } from '@/lib/store';
 import type { PurchaseStatus } from '@/lib/types';
@@ -13,6 +14,8 @@ function toNumber(value: unknown): number | null {
 const VALID_STATUS: PurchaseStatus[] = ['open', 'sold', 'cancelled'];
 
 export async function PATCH(request: NextRequest, context: { params: Promise<{ id: string }> }) {
+  const access = await requirePanelAccess();
+  if (!access.ok) return NextResponse.json({ error: 'No autorizado' }, { status: 401 });
   try {
     const { id } = await context.params;
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;

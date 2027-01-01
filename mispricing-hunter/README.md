@@ -2,7 +2,7 @@
 
 Detector de anuncios por debajo del precio de mercado. Recolecta listados públicos de MercadoLibre, Wallapop y eBay (y Facebook Marketplace de forma opcional), normaliza precio, modelo, categoría, zona, ubicación y reputación del vendedor, y avisa por Telegram cuando un anuncio está **muy por debajo de la mediana de su modelo y zona (z-score robusto ≥ 3 por defecto) en los últimos 30 días** y el vendedor tiene reputación aceptable.
 
-Incluye un panel privado con tabla ordenable, filtros, histórico de precios por modelo, gráfico por modelo, botón **Comprar** y registro de **P&L** para medir el acierto real.
+Incluye una landing pública en `/` con copy en español, demo de 5 gangas y planes; y un panel privado en `/panel` con auth (Supabase Auth o modo demo local), tabla ordenable, filtros, histórico de precios por modelo, gráfico por modelo, botón **Comprar** y registro de **P&L** para medir el acierto real. Las suscripciones se activan con el webhook firmado de Lemon Squeezy y cada plan tiene un límite diario de alertas.
 
 Stack: Next.js 15 + TypeScript + Tailwind CSS v4 + Supabase (Postgres) + cron de Vercel + Telegram Bot API + Cheerio. Sin dependencias de pago.
 
@@ -33,7 +33,7 @@ El botón **Escanear ahora** ejecuta el pipeline real: intenta las fuentes confi
 ```bash
 npm run typecheck
 npm run build
-npm test            # node:test + tsx (21 tests: parseo, fixtures, idempotencia, calibración)
+npm test            # node:test + tsx (27 tests: parseo, fixtures, idempotencia, calibración, auth/planes/webhook)
 npm run evaluate    # precisión, falsos positivos y cobertura sobre los datos guardados
 ```
 
@@ -87,9 +87,13 @@ La etiqueta de verdad de la evaluación es la regla anterior: descuento ≥ 35% 
 ```
 mispricing-hunter/
 ├── app/
-│   ├── page.tsx                     # panel (server component)
+│   ├── page.tsx                     # landing pública (5 gangas, contador, planes)
+│   ├── panel/page.tsx               # panel privado (requiere sesión o Basic Auth)
+│   ├── login/page.tsx               # alta / inicio de sesión
 │   ├── layout.tsx / globals.css
 │   └── api/
+│       ├── auth/signup|login|logout|me/route.ts
+│       ├── webhooks/lemonsqueezy/route.ts  # webhook firmado (200/401)
 │       ├── dashboard/route.ts       # GET datos del panel
 │       ├── history/route.ts         # GET histórico por modelo
 │       ├── purchases/route.ts       # POST registrar compra
@@ -98,6 +102,7 @@ mispricing-hunter/
 │       └── cron/scan/route.ts       # GET cron (CRON_SECRET)
 ├── components/
 │   ├── Dashboard.tsx
+│   ├── AuthForm.tsx
 │   ├── ModelBars.tsx
 │   └── PriceChart.tsx
 ├── src/scrapers/                    # Source { id, label, fetch, parse }: mercadolibre, wallapop, ebay, fbmarketplace + telemetría
@@ -106,7 +111,12 @@ mispricing-hunter/
 │   ├── config.ts                    # variables de entorno con valores por defecto
 │   ├── types.ts
 │   ├── normalize.ts                 # precios, títulos, modelo, categoría
-│   ├── scoring.ts                   # mediana, ganga, estadísticas por modelo
+│   ├── zone.ts / quality.ts / dedupe.ts
+│   ├── scoring.ts                   # mediana, MAD, z robusto y ganga
+│   ├── auth.ts / session.ts         # sesión Supabase o demo, cookie HMAC, Basic Auth
+│   ├── plans.ts                     # planes y límite diario de alertas
+│   ├── lemonsqueezy.ts              # firma HMAC y eventos del webhook
+│   ├── public.ts                    # datos públicos de la landing
 │   ├── pipeline.ts                  # orquestador del escaneo
 │   ├── dashboard.ts                 # agregados del panel
 │   ├── pnl.ts                       # ganancia realizada / esperada
@@ -116,7 +126,7 @@ mispricing-hunter/
 │   └── store/                       # memory.ts (demo) y supabase.ts (producción)
 ├── supabase/migrations/0001_init.sql
 ├── supabase/migrations/0002_calibration.sql
-├── middleware.ts                    # Basic Auth para el panel
+├── supabase/migrations/0003_subscriptions.sql
 ├── vercel.json                      # cron horario
 ├── .env.example
 ├── GRAY.md
@@ -133,7 +143,11 @@ Copia `.env.example` a `.env.local` (local) o configúralas en Vercel.
 | --- | --- | --- |
 | `SUPABASE_URL` | No (demo) | URL del proyecto Supabase. Sin ella y sin la key, modo demo. |
 | `SUPABASE_SERVICE_ROLE_KEY` | No (demo) | Service role key. Solo servidor; nunca `NEXT_PUBLIC_`. |
-| `DASHBOARD_USER` / `DASHBOARD_PASSWORD` | Recomendada en producción | HTTP Basic Auth del panel. Si `DASHBOARD_PASSWORD` está vacío, el panel queda abierto. |
+| `SUPABASE_ANON_KEY` | No (demo) | Necesaria para Supabase Auth (login/registro). Sin ella, el panel usa auth demo local. |
+| `AUTH_SECRET` | Recomendada en producción | Secreto para firmar cookies de sesión del modo demo. |
+| `DASHBOARD_USER` / `DASHBOARD_PASSWORD` | Opcional | HTTP Basic Auth del propietario para `/panel` y sus APIs (acceso alternativo). |
+| `LEMONSQUEEZY_WEBHOOK_SECRET` | Para pagos | Signing secret del webhook; se valida `X-Signature` (HMAC-SHA256) y se responde 401 a firma inválida. |
+| `LEMONSQUEEZY_CHECKOUT_URL_PRO` / `LEMONSQUEEZY_CHECKOUT_URL_BUSINESS` | Para pagos | URLs de checkout de cada plan (o `LEMONSQUEEZY_CHECKOUT_URL` común). |
 | `CRON_SECRET` | Sí en producción | Vercel lo envía como `Authorization: Bearer <CRON_SECRET>` al cron. |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Para alertas | Token de @BotFather y chat o canal destino (el bot debe estar dentro). |
 | `MEDIAN_WINDOW_DAYS` | No (`30`) | Ventana de la mediana. |
@@ -162,7 +176,7 @@ Copia `.env.example` a `.env.local` (local) o configúralas en Vercel.
 ## Activar Supabase (producción)
 
 1. Crea un proyecto gratuito en <https://supabase.com>.
-2. Abre **SQL Editor** y ejecuta en orden `supabase/migrations/0001_init.sql` y `supabase/migrations/0002_calibration.sql` (también sirve `supabase db push` si usas la CLI).
+2. Abre **SQL Editor** y ejecuta en orden `supabase/migrations/0001_init.sql`, `supabase/migrations/0002_calibration.sql` y `supabase/migrations/0003_subscriptions.sql` (también sirve `supabase db push` si usas la CLI).
 3. En **Project Settings → API** copia `Project URL` y `service_role` key.
 4. Añade a `.env.local` o a Vercel:
    ```bash
@@ -213,7 +227,16 @@ Formato de alerta: descuento, título, precio, mediana y muestras, margen estima
 - Los marketplaces bloquean con frecuencia IPs de datacenter (Vercel, AWS): verás `HTTP 403`, verificación de cuenta o HTML sin anuncios en el resumen. Cada adaptador intenta el respaldo a API oficial si hay credenciales. Si ambos fallan, la fuente se omite y el escaneo continúa.
 - Los selectores HTML cambian: si una fuente devuelve 0 anuncios durante varios días, revisa su adaptador en `lib/sources/`.
 - La caché HTTP evita repetir la misma búsqueda dentro de los 10 minutos.
-- El panel y las rutas de datos quedan abiertos si `DASHBOARD_PASSWORD` está vacío; en producción define siempre contraseña.
+- El panel exige sesión (Supabase Auth o auth demo local) o Basic Auth si defines `DASHBOARD_PASSWORD`. En producción configura `SUPABASE_ANON_KEY` y `AUTH_SECRET`.
+- Planes y límites diarios de alertas en `lib/plans.ts`: Gratis `0 USD` (2 alertas/día), Pro `9 USD/mes` (25/día), Negocio `15 USD/mes` (100/día). El límite se aplica por suscriptor con `telegram_chat_id` activo y contador diario en `app_meta` (`alertUsage:<email>:<fecha>`).
+
+### Pagos con Lemon Squeezy
+
+1. Crea la tienda y los productos/variantes `Pro` y `Negocio`; guarda sus URLs de checkout en `LEMONSQUEEZY_CHECKOUT_URL_PRO` y `LEMONSQUEEZY_CHECKOUT_URL_BUSINESS`.
+2. Configura el webhook en Lemon Squeezy apuntando a `https://<tu-dominio>/api/webhooks/lemonsqueezy` con los eventos `order_created`, `subscription_created`, `subscription_updated`, `subscription_cancelled`, `subscription_resumed`, `subscription_expired` y `subscription_paused`.
+3. Copia el signing secret a `LEMONSQUEEZY_WEBHOOK_SECRET`. El endpoint verifica `X-Signature = hex(HMAC_SHA256(rawBody, secret))`; responde `200` con firma válida y `401` con firma inválida.
+4. El plan se asocia por el email del comprador (`attributes.user_email` o `meta.custom_data.email`); incluye `custom_data.plan` (`pro`/`business`) en el checkout si quieres forzar el plan.
+5. Ejecuta las migraciones `0001`, `0002` y `0003` en orden en Supabase SQL Editor.
 
 ---
 
@@ -221,12 +244,19 @@ Formato de alerta: descuento, título, precio, mediana y muestras, margen estima
 
 | Método | Ruta | Auth | Uso |
 | --- | --- | --- | --- |
-| GET | `/` | Basic Auth (si hay `DASHBOARD_PASSWORD`) | Panel |
-| GET | `/api/dashboard` | Basic Auth | Datos del panel |
-| GET | `/api/history?model=...&currency=...` | Basic Auth | Histórico diario + mediana |
-| POST | `/api/purchases` | Basic Auth | Registrar compra |
-| PATCH | `/api/purchases/[id]` | Basic Auth | `status` (`open`/`sold`/`cancelled`), `salePrice`, `extraCosts`, `notes` |
-| POST | `/api/scan` | Basic Auth | Escaneo manual |
+| GET | `/` | Público | Landing: 5 gangas, contador de aciertos y planes |
+| GET | `/login` | Público | Alta / inicio de sesión (redirige a `/panel` si hay sesión) |
+| GET | `/panel` | Sesión o Basic Auth | Panel (redirige a `/login` sin sesión) |
+| POST | `/api/auth/signup` | Público | Alta con email y contraseña (`201`) |
+| POST | `/api/auth/login` | Público | Inicio de sesión (`200`) |
+| POST | `/api/auth/logout` | Público | Cierra sesión |
+| GET | `/api/auth/me` | Sesión | Usuario, plan y modo de auth (`401` sin sesión) |
+| POST | `/api/webhooks/lemonsqueezy` | Firma `X-Signature` | Activa/actualiza suscripción (`200` firma válida, `401` inválida) |
+| GET | `/api/dashboard` | Sesión o Basic Auth | Datos del panel |
+| GET | `/api/history?model=...&currency=...` | Sesión o Basic Auth | Histórico diario + mediana |
+| POST | `/api/purchases` | Sesión o Basic Auth | Registrar compra |
+| PATCH | `/api/purchases/[id]` | Sesión o Basic Auth | `status` (`open`/`sold`/`cancelled`), `salePrice`, `extraCosts`, `notes` |
+| POST | `/api/scan` | Sesión o Basic Auth | Escaneo manual |
 | GET | `/api/cron/scan` | `Authorization: Bearer CRON_SECRET` | Escaneo programado |
 
 Ejemplo de compra:
