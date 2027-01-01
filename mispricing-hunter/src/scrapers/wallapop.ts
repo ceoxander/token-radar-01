@@ -1,11 +1,11 @@
-// Adaptador de Wallapop: JSON público de su buscador web con respaldo en el HTML embebido.
+// Fuente Wallapop: JSON del buscador web con respaldo en el HTML embebido.
 
 import * as cheerio from 'cheerio';
-import { getConfig } from '../config';
-import { fetchText, HttpError } from '../http';
-import { inferCategory } from '../normalize';
-import type { RawListing } from '../types';
-import type { SourceAdapter, SourceContext, SourceFetchResult } from './types';
+import { getConfig } from '../../lib/config';
+import { fetchText, HttpError } from '../../lib/http';
+import { inferCategory } from '../../lib/normalize';
+import type { RawListing } from '../../lib/types';
+import type { Source, SourceContext, SourcePayload } from './types';
 
 interface WallapopUser {
   id?: string;
@@ -21,7 +21,7 @@ interface WallapopLocation {
   city?: string;
 }
 
-interface WallapopItem {
+export interface WallapopItem {
   id?: string;
   title?: string;
   web_slug?: string;
@@ -35,7 +35,7 @@ interface WallapopItem {
 }
 
 /** Nota 0-100 a partir de la puntuación de Wallapop (normalmente 0-5) y sus reseñas. */
-function wallapopReputation(user: WallapopUser | undefined): number | null {
+export function wallapopReputation(user: WallapopUser | undefined): number | null {
   if (!user) return null;
   const raw = typeof user.score === 'string' ? Number(user.score.replace(',', '.')) : user.score;
   if (raw === undefined || !Number.isFinite(raw) || raw <= 0) return null;
@@ -62,18 +62,14 @@ function wallapopPrice(item: WallapopItem): { price: number; currency: string } 
   return { price: Math.round(priceValue * 100) / 100, currency };
 }
 
-function mapWallapopItem(item: WallapopItem, index: number): RawListing | null {
+export function mapWallapopItem(item: WallapopItem, index: number): RawListing | null {
   if (!item.title) return null;
   if (item.flags?.sold || item.flags?.suspended) return null;
   const price = wallapopPrice(item);
   if (!price) return null;
   const sourceId = String(item.id ?? item.web_slug ?? `wallapop-${index}`);
   const slug = item.web_slug ?? sourceId;
-  const image =
-    item.images?.[0]?.urls?.large ??
-    item.images?.[0]?.urls?.medium ??
-    item.images?.[0]?.url ??
-    null;
+  const image = item.images?.[0]?.urls?.large ?? item.images?.[0]?.urls?.medium ?? item.images?.[0]?.url ?? null;
   const locationParts = [item.location?.city, item.location?.country_code].filter(Boolean);
   // Si no hay ciudad, se usa la distancia aproximada de la búsqueda configurada.
   const location = locationParts.length
@@ -99,28 +95,14 @@ function mapWallapopItem(item: WallapopItem, index: number): RawListing | null {
   };
 }
 
-async function fetchFromSearchApi(query: string, maxResults: number): Promise<RawListing[]> {
-  const cfg = getConfig();
-  const params = new URLSearchParams({
-    keywords: query,
-    latitude: String(cfg.wallapopLat),
-    longitude: String(cfg.wallapopLng),
-    max_distance: String(cfg.wallapopRadius),
-    filters_source: 'quick_filters',
-  });
-  const url = `https://api.wallapop.com/api/v3/general/search?${params.toString()}`;
-  const body = await fetchText(url, {
-    accept: 'application/json, text/plain, */*',
-    language: 'es-ES,es;q=0.9',
-    headers: {
-      Origin: 'https://www.wallapop.com',
-      Referer: 'https://www.wallapop.com/',
-      'X-DeviceOS': '0',
-    },
-    skipCache: true,
-    timeoutMs: 12000,
-  });
-  const data = JSON.parse(body) as { search_objects?: WallapopItem[] };
+/** Parser del JSON del buscador web de Wallapop. */
+export function parseWallapopApi(body: string, maxResults: number): RawListing[] {
+  let data: { search_objects?: WallapopItem[] };
+  try {
+    data = JSON.parse(body) as { search_objects?: WallapopItem[] };
+  } catch {
+    return [];
+  }
   const listings: RawListing[] = [];
   for (let i = 0; i < (data.search_objects ?? []).length && listings.length < maxResults; i++) {
     const mapped = mapWallapopItem((data.search_objects ?? [])[i], i);
@@ -148,7 +130,8 @@ function collectEmbeddedListings(value: unknown, found: WallapopItem[], depth = 
   for (const child of Object.values(obj)) collectEmbeddedListings(child, found, depth + 1);
 }
 
-function parseHtml(html: string, maxResults: number): RawListing[] {
+/** Parser del HTML de búsqueda de Wallapop con JSON embebido (__NEXT_DATA__ y similares). */
+export function parseWallapopHtml(html: string, maxResults: number): RawListing[] {
   const $ = cheerio.load(html);
   const rawFound: WallapopItem[] = [];
   $('script[type="application/json"]').each((_, element) => {
@@ -172,24 +155,51 @@ function parseHtml(html: string, maxResults: number): RawListing[] {
   return listings;
 }
 
-export const wallapopAdapter: SourceAdapter = {
+export const wallapopSource: Source = {
   id: 'wallapop',
   label: 'Wallapop',
 
-  async fetchListings(context: SourceContext): Promise<SourceFetchResult> {
+  async fetch(context: SourceContext): Promise<SourcePayload> {
     const cfg = getConfig();
+    const started = Date.now();
     const notes: string[] = [];
     let blocked = false;
 
-    // 1. Intento principal: JSON del buscador web (mismo que usa la web pública).
+    // 1. Intento principal: JSON del buscador web (el mismo que usa la web pública).
     try {
-      const listings = await fetchFromSearchApi(context.query, context.maxResults);
-      if (listings.length > 0) return { source: 'wallapop', ok: true, via: 'api', listings };
+      const params = new URLSearchParams({
+        keywords: context.query,
+        latitude: String(cfg.wallapopLat),
+        longitude: String(cfg.wallapopLng),
+        max_distance: String(cfg.wallapopRadius),
+        filters_source: 'quick_filters',
+      });
+      const url = `https://api.wallapop.com/api/v3/general/search?${params.toString()}`;
+      const body = await fetchText(url, {
+        accept: 'application/json, text/plain, */*',
+        language: 'es-ES,es;q=0.9',
+        headers: {
+          Origin: 'https://www.wallapop.com',
+          Referer: 'https://www.wallapop.com/',
+          'X-DeviceOS': '0',
+        },
+        skipCache: true,
+        timeoutMs: 12000,
+      });
+      let count = 0;
+      try {
+        count = (JSON.parse(body) as { search_objects?: unknown[] }).search_objects?.length ?? 0;
+      } catch {
+        count = 0;
+      }
+      if (count > 0) {
+        return { via: 'api', body, notes, blocked: false, latencyMs: Date.now() - started };
+      }
       notes.push('API web sin resultados');
     } catch (error) {
       if (error instanceof HttpError) {
         notes.push(`API web HTTP ${error.status}`);
-        if (error.status === 403 || error.status === 401 || error.status === 451) blocked = true;
+        if (error.status === 401 || error.status === 403 || error.status === 451) blocked = true;
       } else {
         notes.push(`API web ${error instanceof Error ? error.message : 'error'}`);
       }
@@ -207,19 +217,17 @@ export const wallapopAdapter: SourceAdapter = {
         accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         language: 'es-ES,es;q=0.9',
       });
-      const listings = parseHtml(html, context.maxResults);
-      if (listings.length > 0) return { source: 'wallapop', ok: true, via: 'json-embed', listings };
-      notes.push('HTML sin anuncios embebidos (la web los carga por JavaScript)');
+      return { via: 'html', body: html, notes, blocked: false, latencyMs: Date.now() - started };
     } catch (error) {
       notes.push(error instanceof HttpError ? `HTML HTTP ${error.status}` : `HTML ${error instanceof Error ? error.message : 'error'}`);
     }
 
-    return {
-      source: 'wallapop',
-      ok: false,
-      listings: [],
-      message: notes.join(' | '),
-      blocked,
-    };
+    return { via: 'blocked', body: '', notes, blocked: true, latencyMs: Date.now() - started };
+  },
+
+  parse(payload: SourcePayload, context: SourceContext): RawListing[] {
+    if (payload.via === 'api') return parseWallapopApi(payload.body, context.maxResults);
+    if (payload.via === 'html') return parseWallapopHtml(payload.body, context.maxResults);
+    return [];
   },
 };

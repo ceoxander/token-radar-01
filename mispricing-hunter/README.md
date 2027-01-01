@@ -84,6 +84,8 @@ mispricing-hunter/
 │   ├── Dashboard.tsx
 │   ├── ModelBars.tsx
 │   └── PriceChart.tsx
+├── src/scrapers/                    # Source { id, label, fetch, parse }: mercadolibre, wallapop, ebay, fbmarketplace + telemetría
+├── tests/                           # node:test + fixtures HTML (MercadoLibre, eBay)
 ├── lib/
 │   ├── config.ts                    # variables de entorno con valores por defecto
 │   ├── types.ts
@@ -95,7 +97,6 @@ mispricing-hunter/
 │   ├── http.ts / rateLimit.ts / robots.ts
 │   ├── telegram.ts
 │   ├── seed.ts                      # datos demo deterministas
-│   ├── sources/                     # adaptadores: mercadolibre, wallapop, ebay, fbmarketplace
 │   └── store/                       # memory.ts (demo) y supabase.ts (producción)
 ├── supabase/migrations/0001_init.sql
 ├── middleware.ts                    # Basic Auth para el panel

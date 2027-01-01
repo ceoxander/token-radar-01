@@ -1,13 +1,14 @@
-// Adaptador de MercadoLibre: HTML público de listados con respaldo en la API oficial.
+// Fuente MercadoLibre: HTML público de listados con respaldo en la API oficial.
+// `parse` es puro: recibe el payload y devuelve anuncios normalizados a medias.
 
 import * as cheerio from 'cheerio';
-import { getConfig } from '../config';
-import { fetchText, HttpError } from '../http';
-import { buildModelKey, detectCurrency, inferCategory, parsePrice, slugifyQuery } from '../normalize';
-import type { RawListing } from '../types';
-import type { SourceAdapter, SourceContext, SourceFetchResult } from './types';
+import { getConfig } from '../../lib/config';
+import { fetchText, HttpError } from '../../lib/http';
+import { buildModelKey, detectCurrency, inferCategory, parsePrice, slugifyQuery } from '../../lib/normalize';
+import type { RawListing } from '../../lib/types';
+import type { Source, SourceContext, SourcePayload } from './types';
 
-const MELI_SITES: Record<string, { domain: string; currency: string }> = {
+export const MELI_SITES: Record<string, { domain: string; currency: string }> = {
   MLM: { domain: 'mercadolibre.com.mx', currency: 'MXN' },
   MLA: { domain: 'mercadolibre.com.ar', currency: 'ARS' },
   MCO: { domain: 'mercadolibre.com.co', currency: 'COP' },
@@ -17,12 +18,12 @@ const MELI_SITES: Record<string, { domain: string; currency: string }> = {
   MLB: { domain: 'mercadolivre.com.br', currency: 'BRL' },
 };
 
-function siteConfig(siteId: string): { domain: string; currency: string } {
+export function meliSiteConfig(siteId: string): { domain: string; currency: string } {
   return MELI_SITES[siteId] ?? MELI_SITES.MLM;
 }
 
 /** Quita el hash y los parámetros de seguimiento de una URL de MercadoLibre. */
-function cleanUrl(href: string): string {
+export function cleanMeliUrl(href: string): string {
   try {
     const url = new URL(href, 'https://www.mercadolibre.com');
     url.hash = '';
@@ -40,7 +41,7 @@ function cleanUrl(href: string): string {
 }
 
 /** Traduce el texto de reputación visible en la tarjeta a una nota 0-100. */
-function meliReputationFromText(text: string): number | null {
+export function meliReputationFromText(text: string): number | null {
   if (!text) return null;
   const t = text.toLowerCase();
   if (t.includes('tienda oficial')) return 95;
@@ -53,7 +54,7 @@ function meliReputationFromText(text: string): number | null {
 }
 
 /** Reputación del vendedor en la API oficial a partir de level_id y power_seller_status. */
-function meliReputationFromApi(levelId: string | undefined, powerStatus: string | undefined): number | null {
+export function meliReputationFromApi(levelId: string | undefined, powerStatus: string | undefined): number | null {
   const levels: Record<string, number> = {
     '5_green': 90,
     '4_light_green': 80,
@@ -72,7 +73,8 @@ function extractId(href: string, fallback: string): string {
   return match ? match[1] : fallback;
 }
 
-function parseHtml(html: string, currency: string, maxResults: number): RawListing[] {
+/** Parser del HTML de resultados de búsqueda de MercadoLibre. */
+export function parseMercadoLibreHtml(html: string, currency: string, maxResults: number): RawListing[] {
   const $ = cheerio.load(html);
   let cards = $('li.ui-search-layout__item');
   if (cards.length === 0) cards = $('div.poly-card');
@@ -98,7 +100,7 @@ function parseHtml(html: string, currency: string, maxResults: number): RawListi
       card.find('a').first().attr('href') ??
       '';
     if (!href) return;
-    href = cleanUrl(href);
+    href = cleanMeliUrl(href);
     const sourceId = extractId(href, `ml-${buildModelKey(title).replace(/\s+/g, '-')}-${index}`);
     if (seen.has(sourceId)) return;
     seen.add(sourceId);
@@ -171,17 +173,15 @@ interface MeliApiItem {
   };
 }
 
-async function fetchFromApi(query: string, siteId: string, token: string, maxResults: number): Promise<RawListing[]> {
-  const url = `https://api.mercadolibre.com/sites/${encodeURIComponent(siteId)}/search?q=${encodeURIComponent(query)}&limit=${Math.min(maxResults, 50)}`;
-  const body = await fetchText(url, {
-    accept: 'application/json',
-    language: 'es-419,es;q=0.9',
-    headers: { Authorization: `Bearer ${token}` },
-    skipCache: true,
-    timeoutMs: 12000,
-  });
-  const data = JSON.parse(body) as { results?: MeliApiItem[] };
-  const site = siteConfig(siteId);
+/** Parser de la respuesta JSON de la API oficial de búsqueda. */
+export function parseMercadoLibreApi(body: string, siteId: string, maxResults: number): RawListing[] {
+  let data: { results?: MeliApiItem[] };
+  try {
+    data = JSON.parse(body) as { results?: MeliApiItem[] };
+  } catch {
+    return [];
+  }
+  const site = meliSiteConfig(siteId);
   const listings: RawListing[] = [];
 
   for (const item of data.results ?? []) {
@@ -212,47 +212,51 @@ async function fetchFromApi(query: string, siteId: string, token: string, maxRes
   return listings;
 }
 
-export const mercadoLibreAdapter: SourceAdapter = {
+export const mercadoLibreSource: Source = {
   id: 'mercadolibre',
   label: 'MercadoLibre',
 
-  async fetchListings(context: SourceContext): Promise<SourceFetchResult> {
+  async fetch(context: SourceContext): Promise<SourcePayload> {
     const cfg = getConfig();
-    const site = siteConfig(cfg.meliSite);
-    const slug = slugifyQuery(context.query);
-    const htmlUrl = `https://listado.${site.domain}/${slug}`;
+    const site = meliSiteConfig(cfg.meliSite);
+    const started = Date.now();
     const notes: string[] = [];
+    let blocked = false;
 
     // 1. Intento principal: HTML público del listado.
     try {
-      const html = await fetchText(htmlUrl, {
+      const html = await fetchText(`https://listado.${site.domain}/${slugifyQuery(context.query)}`, {
         accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         language: 'es-MX,es;q=0.9,en;q=0.6',
         headers: { 'Upgrade-Insecure-Requests': '1' },
       });
-
-      // MercadoLibre redirige a verificación de cuenta cuando detecta tráfico automatizado.
       if (html.includes('account-verification') || html.includes('gz/account-verification')) {
         notes.push('HTML redirigido a verificación de cuenta');
+        blocked = true;
       } else {
-        const listings = parseHtml(html, site.currency, context.maxResults);
-        if (listings.length > 0) {
-          return { source: 'mercadolibre', ok: true, via: 'html', listings };
-        }
-        notes.push('HTML sin anuncios parseables (posible cambio de maquetación o bloqueo)');
+        return { via: 'html', body: html, notes, blocked: false, latencyMs: Date.now() - started };
       }
     } catch (error) {
-      notes.push(error instanceof HttpError ? `HTML HTTP ${error.status}` : `HTML ${error instanceof Error ? error.message : 'error'}`);
+      if (error instanceof HttpError) {
+        notes.push(`HTML HTTP ${error.status}`);
+        if (error.status === 401 || error.status === 403 || error.status === 451) blocked = true;
+      } else {
+        notes.push(`HTML ${error instanceof Error ? error.message : 'error'}`);
+      }
     }
 
     // 2. Respaldo: API oficial con token de acceso.
     if (cfg.meliAccessToken) {
       try {
-        const listings = await fetchFromApi(context.query, cfg.meliSite, cfg.meliAccessToken, context.maxResults);
-        if (listings.length > 0) {
-          return { source: 'mercadolibre', ok: true, via: 'api', listings };
-        }
-        notes.push('API oficial sin resultados');
+        const url = `https://api.mercadolibre.com/sites/${encodeURIComponent(cfg.meliSite)}/search?q=${encodeURIComponent(context.query)}&limit=${Math.min(context.maxResults, 50)}`;
+        const body = await fetchText(url, {
+          accept: 'application/json',
+          language: 'es-419,es;q=0.9',
+          headers: { Authorization: `Bearer ${cfg.meliAccessToken}` },
+          skipCache: true,
+          timeoutMs: 12000,
+        });
+        return { via: 'api', body, notes, blocked: false, latencyMs: Date.now() - started };
       } catch (error) {
         notes.push(`API ${error instanceof Error ? error.message : 'error'}`);
       }
@@ -260,13 +264,17 @@ export const mercadoLibreAdapter: SourceAdapter = {
       notes.push('Sin MELI_ACCESS_TOKEN para el respaldo de la API oficial');
     }
 
-    const blocked = notes.some((note) => note.includes('verificación') || note.includes('HTTP 403') || note.includes('HTTP 401'));
-    return {
-      source: 'mercadolibre',
-      ok: false,
-      listings: [],
-      message: notes.join(' | '),
-      blocked,
-    };
+    return { via: 'blocked', body: '', notes, blocked, latencyMs: Date.now() - started };
+  },
+
+  parse(payload: SourcePayload, context: SourceContext): RawListing[] {
+    const cfg = getConfig();
+    if (payload.via === 'html') {
+      return parseMercadoLibreHtml(payload.body, meliSiteConfig(cfg.meliSite).currency, context.maxResults);
+    }
+    if (payload.via === 'api') {
+      return parseMercadoLibreApi(payload.body, cfg.meliSite, context.maxResults);
+    }
+    return [];
   },
 };

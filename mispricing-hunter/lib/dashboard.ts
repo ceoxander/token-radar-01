@@ -13,9 +13,25 @@ import type {
   DashboardSummary,
   PriceHistoryPoint,
   PriceHistoryResponse,
+  SourceStatus,
 } from './types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** Extrae los estados de fuente guardados en app_meta (`sourceStatus:<id>`). */
+export function extractSourceStatus(meta: Record<string, string>): Record<string, SourceStatus> {
+  const result: Record<string, SourceStatus> = {};
+  for (const [key, value] of Object.entries(meta)) {
+    if (!key.startsWith('sourceStatus:')) continue;
+    try {
+      const parsed = JSON.parse(value) as SourceStatus;
+      result[parsed.source ?? key.slice('sourceStatus:'.length)] = parsed;
+    } catch {
+      // Valor corrupto: se ignora esta entrada.
+    }
+  }
+  return result;
+}
 
 export async function getDashboardData(): Promise<DashboardData> {
   const cfg = getConfig();
@@ -62,6 +78,7 @@ export async function getDashboardData(): Promise<DashboardData> {
     purchases,
     summary,
     meta,
+    sourceStatus: extractSourceStatus(meta),
     config: {
       resaleFeePct: cfg.resaleFeePct,
       dealDiscountThreshold: cfg.dealDiscountThreshold,

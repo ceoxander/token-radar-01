@@ -47,10 +47,19 @@ function state(): MemoryState {
 
 export class MemoryStore implements Store {
   readonly mode: StoreMode = 'demo';
+  private readonly seedEnabled: boolean;
+
+  constructor(options: { seed?: boolean } = {}) {
+    this.seedEnabled = options.seed ?? true;
+  }
 
   async ensureReady(): Promise<void> {
     const s = state();
     if (s.seeded) return;
+    if (!this.seedEnabled) {
+      s.seeded = true;
+      return;
+    }
     if (!s.readyPromise) {
       s.readyPromise = (async () => {
         if (s.listings.size === 0 && !s.meta.has('demoSeededAt')) {

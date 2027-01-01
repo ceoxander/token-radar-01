@@ -1,10 +1,26 @@
 // Cliente HTTP robusto: reintentos con backoff, rotación de user-agent,
 // caché de 10 minutos, límite por dominio y comprobación opcional de robots.txt.
 
+import { ProxyAgent, fetch as undiciFetch } from 'undici';
 import { getConfig } from './config';
 import { waitForDomain } from './rateLimit';
 import { isAllowedByRobots } from './robots';
 import { getStore } from './store';
+
+interface ProxyGlobal {
+  __mhProxyAgents?: Map<string, ProxyAgent>;
+}
+
+/** Reutiliza un ProxyAgent por URL de proxy (solo si SCRAPER_PROXY_URL está definido). */
+function getProxyAgent(proxyUrl: string): ProxyAgent {
+  const g = globalThis as unknown as ProxyGlobal;
+  if (!g.__mhProxyAgents) g.__mhProxyAgents = new Map();
+  const existing = g.__mhProxyAgents.get(proxyUrl);
+  if (existing) return existing;
+  const agent = new ProxyAgent(proxyUrl);
+  g.__mhProxyAgents.set(proxyUrl, agent);
+  return agent;
+}
 
 export class HttpError extends Error {
   status: number;
@@ -103,7 +119,7 @@ export async function fetchText(url: string, options: FetchTextOptions = {}): Pr
 
     let response: Response;
     try {
-      response = await fetch(url, {
+      const requestInit: RequestInit = {
         method: 'GET',
         redirect: 'follow',
         cache: 'no-store',
@@ -116,7 +132,20 @@ export async function fetchText(url: string, options: FetchTextOptions = {}): Pr
           Pragma: 'no-cache',
           ...options.headers,
         },
-      });
+      };
+      if (cfg.proxyUrl) {
+        // Proxy opcional por env: mismo contrato de respuesta que fetch global.
+        const proxyOptions = {
+          method: 'GET',
+          redirect: 'follow',
+          headers: requestInit.headers,
+          signal: controller.signal,
+          dispatcher: getProxyAgent(cfg.proxyUrl),
+        } as unknown as Parameters<typeof undiciFetch>[1];
+        response = (await undiciFetch(url, proxyOptions)) as unknown as Response;
+      } else {
+        response = await fetch(url, requestInit);
+      }
     } catch (error) {
       clearTimeout(timeout);
       const message = error instanceof Error ? error.message : 'Error de red';

@@ -64,11 +64,11 @@ export interface Source {
 ```
 
 ### Estado
-- [ ] Plan escrito
-- [ ] Build
-- [ ] Gate
-- [ ] Auditoría
-- [ ] Commit
+- [x] Plan escrito
+- [x] Build (`npm run build` OK)
+- [x] Gate (16/16 tests; fixtures ML/eBay; selector roto → 0; idempotencia OK; fuente degradada visible)
+- [x] Auditoría (revisados src/scrapers/*, pipeline, http, dashboard, tests y fixtures; sin restos de lib/sources)
+- [x] Commit
 
 ---
 

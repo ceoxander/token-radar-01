@@ -61,6 +61,7 @@ export interface AppConfig {
   httpMaxRetries: number;
   httpTimeoutMs: number;
   maxResultsPerSource: number;
+  proxyUrl: string;
 }
 
 export function getConfig(): AppConfig {
@@ -105,6 +106,7 @@ export function getConfig(): AppConfig {
     httpMaxRetries: Math.max(1, int('HTTP_MAX_RETRIES', 3)),
     httpTimeoutMs: int('HTTP_TIMEOUT_MS', 15000),
     maxResultsPerSource: int('MAX_RESULTS_PER_SOURCE', 30),
+    proxyUrl: (process.env.SCRAPER_PROXY_URL ?? '').trim(),
   };
 }
 

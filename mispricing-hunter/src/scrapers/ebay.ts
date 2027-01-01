@@ -1,13 +1,13 @@
-// Adaptador de eBay: HTML público de búsqueda con respaldo en el Browse API oficial.
+// Fuente eBay: HTML público de búsqueda con respaldo en el Browse API oficial.
 
 import * as cheerio from 'cheerio';
-import { getConfig } from '../config';
-import { fetchText, HttpError } from '../http';
-import { detectCurrency, inferCategory, parsePrice } from '../normalize';
-import type { RawListing } from '../types';
-import type { SourceAdapter, SourceContext, SourceFetchResult } from './types';
+import { getConfig, type AppConfig } from '../../lib/config';
+import { fetchText, HttpError } from '../../lib/http';
+import { detectCurrency, inferCategory, parsePrice } from '../../lib/normalize';
+import type { RawListing } from '../../lib/types';
+import type { Source, SourceContext, SourcePayload } from './types';
 
-const DOMAIN_CURRENCY: Record<string, string> = {
+export const EBAY_DOMAIN_CURRENCY: Record<string, string> = {
   'ebay.com': 'USD',
   'ebay.es': 'EUR',
   'ebay.co.uk': 'GBP',
@@ -19,7 +19,7 @@ const DOMAIN_CURRENCY: Record<string, string> = {
   'ebay.com.au': 'AUD',
 };
 
-const DOMAIN_MARKETPLACE: Record<string, string> = {
+export const EBAY_DOMAIN_MARKETPLACE: Record<string, string> = {
   'ebay.com': 'EBAY_US',
   'ebay.es': 'EBAY_ES',
   'ebay.co.uk': 'EBAY_GB',
@@ -31,15 +31,15 @@ const DOMAIN_MARKETPLACE: Record<string, string> = {
   'ebay.com.au': 'EBAY_AU',
 };
 
-function ebayItemId(href: string, fallback: string): string {
+export function ebayItemId(href: string, fallback: string): string {
   const match = href.match(/\/itm\/(?:[^/]+\/)?(\d{9,})/) ?? href.match(/[?&]item=(\d{9,})/);
   return match ? match[1] : fallback;
 }
 
-function cleanEbayUrl(href: string): string {
+/** Quita parámetros de seguimiento y el hash de una URL de eBay. */
+export function cleanEbayUrl(href: string): string {
   try {
     const url = new URL(href, 'https://www.ebay.com');
-    // Quita parámetros de seguimiento y el hash.
     url.hash = '';
     const keep = new URLSearchParams();
     url.searchParams.forEach((value, key) => {
@@ -55,7 +55,11 @@ function cleanEbayUrl(href: string): string {
 }
 
 /** Extrae vendedor, porcentaje de feedback y número de valoraciones del texto de la tarjeta. */
-function parseSellerInfo(text: string): { sellerName: string | null; reputation: number | null; reviews: number | null } {
+export function parseEbaySellerInfo(text: string): {
+  sellerName: string | null;
+  reputation: number | null;
+  reviews: number | null;
+} {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (!clean) return { sellerName: null, reputation: null, reviews: null };
   const percentMatch = clean.match(/(\d+(?:[.,]\d+)?)\s*%/);
@@ -66,7 +70,8 @@ function parseSellerInfo(text: string): { sellerName: string | null; reputation:
   return { sellerName, reputation, reviews };
 }
 
-function parseHtml(html: string, domainCurrency: string, maxResults: number): RawListing[] {
+/** Parser del HTML de resultados de búsqueda de eBay (tarjetas clásicas y nuevas). */
+export function parseEbayHtml(html: string, domainCurrency: string, maxResults: number): RawListing[] {
   const $ = cheerio.load(html);
   const listings: RawListing[] = [];
   const seen = new Set<string>();
@@ -114,7 +119,7 @@ function parseHtml(html: string, domainCurrency: string, maxResults: number): Ra
       const price = parsePrice(priceText);
       if (price === null) return;
 
-      const seller = parseSellerInfo(sellerText);
+      const seller = parseEbaySellerInfo(sellerText);
       listings.push({
         source: 'ebay',
         sourceId,
@@ -138,12 +143,59 @@ function parseHtml(html: string, domainCurrency: string, maxResults: number): Ra
   return listings;
 }
 
+interface EbaySummaryItem {
+  itemId?: string;
+  title?: string;
+  itemWebUrl?: string;
+  price?: { value?: string | number; currency?: string };
+  condition?: string;
+  itemLocation?: { city?: string; country?: string };
+  seller?: { username?: string; feedbackPercentage?: string | number; feedbackScore?: number };
+  image?: { imageUrl?: string };
+}
+
+/** Parser de la respuesta JSON del Browse API de eBay. */
+export function parseEbayApi(body: string, domainCurrency: string, maxResults: number): RawListing[] {
+  let data: { itemSummaries?: EbaySummaryItem[] };
+  try {
+    data = JSON.parse(body) as { itemSummaries?: EbaySummaryItem[] };
+  } catch {
+    return [];
+  }
+  const listings: RawListing[] = [];
+
+  for (const item of data.itemSummaries ?? []) {
+    if (!item.itemId || !item.title || !item.itemWebUrl) continue;
+    const rawPrice = item.price?.value;
+    const price = typeof rawPrice === 'number' ? rawPrice : parsePrice(rawPrice);
+    if (price === null) continue;
+    const feedback = item.seller?.feedbackPercentage;
+    const reputation = feedback !== undefined ? Math.max(0, Math.min(100, Number(feedback))) : null;
+    listings.push({
+      source: 'ebay',
+      sourceId: item.itemId,
+      url: item.itemWebUrl,
+      title: item.title,
+      price,
+      currency: item.price?.currency ?? domainCurrency,
+      category: inferCategory(item.title),
+      location: [item.itemLocation?.city, item.itemLocation?.country].filter(Boolean).join(', ') || null,
+      sellerName: item.seller?.username ?? null,
+      sellerReputation: Number.isFinite(reputation) ? reputation : null,
+      sellerReviews: item.seller?.feedbackScore ?? null,
+      imageUrl: item.image?.imageUrl ?? null,
+      condition: item.condition ?? null,
+    });
+    if (listings.length >= maxResults) break;
+  }
+  return listings;
+}
+
 interface EbayTokenGlobal {
   __mhEbayToken?: { key: string; token: string; expiresAt: number };
 }
 
-async function getEbayAccessToken(): Promise<{ token: string } | { error: string }> {
-  const cfg = getConfig();
+async function getEbayAccessToken(cfg: AppConfig): Promise<{ token: string } | { error: string }> {
   if (cfg.ebayAccessToken) return { token: cfg.ebayAccessToken };
   if (!cfg.ebayClientId || !cfg.ebayClientSecret) {
     return { error: 'Sin EBAY_ACCESS_TOKEN ni EBAY_CLIENT_ID/EBAY_CLIENT_SECRET para el Browse API' };
@@ -178,78 +230,20 @@ async function getEbayAccessToken(): Promise<{ token: string } | { error: string
   return { token: data.access_token };
 }
 
-interface EbaySummaryItem {
-  itemId?: string;
-  title?: string;
-  itemWebUrl?: string;
-  price?: { value?: string | number; currency?: string };
-  condition?: string;
-  itemLocation?: { city?: string; country?: string };
-  seller?: { username?: string; feedbackPercentage?: string | number; feedbackScore?: number };
-  image?: { imageUrl?: string };
-}
-
-async function fetchFromApi(query: string, domain: string, maxResults: number): Promise<RawListing[]> {
-  const tokenResult = await getEbayAccessToken();
-  if ('error' in tokenResult) throw new Error(tokenResult.error);
-  const marketplace = DOMAIN_MARKETPLACE[domain] ?? 'EBAY_US';
-  const url = `https://api.ebay.com/buy/browse/v1/item_summary/search?q=${encodeURIComponent(query)}&limit=${Math.min(maxResults, 50)}`;
-  const body = await fetchText(url, {
-    accept: 'application/json',
-    language: 'en-US,en;q=0.9',
-    headers: {
-      Authorization: `Bearer ${tokenResult.token}`,
-      'X-EBAY-C-MARKETPLACE-ID': marketplace,
-    },
-    skipCache: true,
-    timeoutMs: 12000,
-  });
-  const data = JSON.parse(body) as { itemSummaries?: EbaySummaryItem[] };
-  const currency = DOMAIN_CURRENCY[domain] ?? 'USD';
-  const listings: RawListing[] = [];
-
-  for (const item of data.itemSummaries ?? []) {
-    if (!item.itemId || !item.title || !item.itemWebUrl) continue;
-    const rawPrice = item.price?.value;
-    const price = typeof rawPrice === 'number' ? rawPrice : parsePrice(rawPrice);
-    if (price === null) continue;
-    const feedback = item.seller?.feedbackPercentage;
-    const reputation = feedback !== undefined ? Math.max(0, Math.min(100, Number(feedback))) : null;
-    listings.push({
-      source: 'ebay',
-      sourceId: item.itemId,
-      url: item.itemWebUrl,
-      title: item.title,
-      price,
-      currency: item.price?.currency ?? currency,
-      category: inferCategory(item.title),
-      location:
-        [item.itemLocation?.city, item.itemLocation?.country].filter(Boolean).join(', ') || null,
-      sellerName: item.seller?.username ?? null,
-      sellerReputation: Number.isFinite(reputation) ? reputation : null,
-      sellerReviews: item.seller?.feedbackScore ?? null,
-      imageUrl: item.image?.imageUrl ?? null,
-      condition: item.condition ?? null,
-    });
-    if (listings.length >= maxResults) break;
-  }
-  return listings;
-}
-
-export const ebayAdapter: SourceAdapter = {
+export const ebaySource: Source = {
   id: 'ebay',
   label: 'eBay',
 
-  async fetchListings(context: SourceContext): Promise<SourceFetchResult> {
+  async fetch(context: SourceContext): Promise<SourcePayload> {
     const cfg = getConfig();
     const domain = cfg.ebayDomain || 'ebay.com';
-    const currency = DOMAIN_CURRENCY[domain] ?? 'USD';
-    const htmlUrl = `https://www.${domain}/sch/i.html?_nkw=${encodeURIComponent(context.query)}&_ipg=60`;
+    const started = Date.now();
     const notes: string[] = [];
     let blocked = false;
 
     // 1. Intento principal: HTML público de búsqueda.
     try {
+      const htmlUrl = `https://www.${domain}/sch/i.html?_nkw=${encodeURIComponent(context.query)}&_ipg=60`;
       const html = await fetchText(htmlUrl, {
         accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         language: domain === 'ebay.es' ? 'es-ES,es;q=0.9' : 'en-US,en;q=0.9',
@@ -259,34 +253,50 @@ export const ebayAdapter: SourceAdapter = {
         notes.push('eBay devolvió página de error');
         blocked = true;
       } else {
-        const listings = parseHtml(html, currency, context.maxResults);
-        if (listings.length > 0) return { source: 'ebay', ok: true, via: 'html', listings };
-        notes.push('HTML sin anuncios parseables');
+        return { via: 'html', body: html, notes, blocked: false, latencyMs: Date.now() - started };
       }
     } catch (error) {
       if (error instanceof HttpError) {
         notes.push(`HTML HTTP ${error.status}`);
-        if (error.status === 403 || error.status === 401 || error.status === 451) blocked = true;
+        if (error.status === 401 || error.status === 403 || error.status === 451) blocked = true;
       } else {
         notes.push(`HTML ${error instanceof Error ? error.message : 'error'}`);
       }
     }
 
     // 2. Respaldo: Browse API oficial.
-    try {
-      const listings = await fetchFromApi(context.query, domain, context.maxResults);
-      if (listings.length > 0) return { source: 'ebay', ok: true, via: 'api', listings };
-      notes.push('Browse API sin resultados');
-    } catch (error) {
-      notes.push(error instanceof Error ? error.message : 'Browse API error');
+    const tokenResult = await getEbayAccessToken(cfg);
+    if ('error' in tokenResult) {
+      notes.push(tokenResult.error);
+    } else {
+      try {
+        const marketplace = EBAY_DOMAIN_MARKETPLACE[domain] ?? 'EBAY_US';
+        const url = `https://api.ebay.com/buy/browse/v1/item_summary/search?q=${encodeURIComponent(context.query)}&limit=${Math.min(context.maxResults, 50)}`;
+        const body = await fetchText(url, {
+          accept: 'application/json',
+          language: 'en-US,en;q=0.9',
+          headers: {
+            Authorization: `Bearer ${tokenResult.token}`,
+            'X-EBAY-C-MARKETPLACE-ID': marketplace,
+          },
+          skipCache: true,
+          timeoutMs: 12000,
+        });
+        return { via: 'api', body, notes, blocked: false, latencyMs: Date.now() - started };
+      } catch (error) {
+        notes.push(`Browse API ${error instanceof Error ? error.message : 'error'}`);
+      }
     }
 
-    return {
-      source: 'ebay',
-      ok: false,
-      listings: [],
-      message: notes.join(' | '),
-      blocked,
-    };
+    return { via: 'blocked', body: '', notes, blocked, latencyMs: Date.now() - started };
+  },
+
+  parse(payload: SourcePayload, context: SourceContext): RawListing[] {
+    const cfg = getConfig();
+    const domain = cfg.ebayDomain || 'ebay.com';
+    const currency = EBAY_DOMAIN_CURRENCY[domain] ?? 'USD';
+    if (payload.via === 'html') return parseEbayHtml(payload.body, currency, context.maxResults);
+    if (payload.via === 'api') return parseEbayApi(payload.body, currency, context.maxResults);
+    return [];
   },
 };

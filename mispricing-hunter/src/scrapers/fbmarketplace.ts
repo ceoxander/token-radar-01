@@ -1,25 +1,15 @@
-// Adaptador de Facebook Marketplace (opcional, desactivado por defecto).
+// Fuente Facebook Marketplace (opcional, desactivada por defecto).
 // Solo lee HTML público sin iniciar sesión; no evade muros de login, CAPTCHAs ni bloqueos.
 
 import * as cheerio from 'cheerio';
-import { getConfig } from '../config';
-import { fetchText, HttpError } from '../http';
-import { detectCurrency, inferCategory, parsePrice } from '../normalize';
-import type { RawListing } from '../types';
-import type { SourceAdapter, SourceContext, SourceFetchResult } from './types';
+import { getConfig } from '../../lib/config';
+import { fetchText, HttpError } from '../../lib/http';
+import { detectCurrency, inferCategory, parsePrice } from '../../lib/normalize';
+import type { RawListing } from '../../lib/types';
+import type { Source, SourceContext, SourcePayload } from './types';
 
-function cleanFbUrl(href: string): string {
-  try {
-    const url = new URL(href, 'https://www.facebook.com');
-    url.hash = '';
-    url.search = '';
-    return url.toString();
-  } catch {
-    return href;
-  }
-}
-
-function parseHtml(html: string, maxResults: number): RawListing[] {
+/** Parser del HTML público de búsqueda de Facebook Marketplace. */
+export function parseFbMarketplaceHtml(html: string, maxResults: number): RawListing[] {
   const $ = cheerio.load(html);
   const listings: RawListing[] = [];
   const seen = new Set<string>();
@@ -68,20 +58,22 @@ function parseHtml(html: string, maxResults: number): RawListing[] {
   return listings;
 }
 
-export const fbMarketplaceAdapter: SourceAdapter = {
+export const fbMarketplaceSource: Source = {
   id: 'fbmarketplace',
   label: 'FB Marketplace',
 
-  async fetchListings(context: SourceContext): Promise<SourceFetchResult> {
+  async fetch(context: SourceContext): Promise<SourcePayload> {
     const cfg = getConfig();
+    const started = Date.now();
     if (!cfg.enableFbMarketplace) {
       return {
-        source: 'fbmarketplace',
-        ok: false,
-        listings: [],
-        message:
+        via: 'blocked',
+        body: '',
+        notes: [
           'Desactivado (ENABLE_FB_MARKETPLACE=false): requiere sesión para casi todo el contenido y su ToS prohíbe el scraping',
+        ],
         blocked: true,
+        latencyMs: 0,
       };
     }
 
@@ -92,25 +84,22 @@ export const fbMarketplaceAdapter: SourceAdapter = {
         language: 'es-LA,es;q=0.9,en;q=0.8',
         headers: { 'Upgrade-Insecure-Requests': '1' },
       });
-      const listings = parseHtml(html, context.maxResults);
-      if (listings.length > 0) return { source: 'fbmarketplace', ok: true, via: 'html', listings };
-      return {
-        source: 'fbmarketplace',
-        ok: false,
-        listings: [],
-        message: 'Sin anuncios públicos sin sesión (Facebook exige login o devuelve página de error)',
-        blocked: true,
-      };
+      return { via: 'html', body: html, notes: [], blocked: false, latencyMs: Date.now() - started };
     } catch (error) {
-      const message =
+      const note =
         error instanceof HttpError ? `HTTP ${error.status}` : error instanceof Error ? error.message : 'error';
       return {
-        source: 'fbmarketplace',
-        ok: false,
-        listings: [],
-        message: `Facebook no devolvió HTML público (${message})`,
+        via: 'blocked',
+        body: '',
+        notes: [`Facebook no devolvió HTML público (${note})`],
         blocked: true,
+        latencyMs: Date.now() - started,
       };
     }
+  },
+
+  parse(payload: SourcePayload, context: SourceContext): RawListing[] {
+    if (payload.via !== 'html') return [];
+    return parseFbMarketplaceHtml(payload.body, context.maxResults);
   },
 };

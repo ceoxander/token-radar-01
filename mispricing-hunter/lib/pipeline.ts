@@ -1,4 +1,5 @@
 // Pipeline de escaneo: recolecta anuncios, normaliza, puntúa, guarda y alerta.
+// Cada fuente se ejecuta a través de Source { fetch, parse } y deja estado + telemetría.
 
 import { getConfig, telegramConfigured } from './config';
 import {
@@ -9,7 +10,8 @@ import {
   scoreOptionsFromConfig,
   SOURCE_LABELS,
 } from './scoring';
-import { getAdapters } from './sources';
+import { getSources } from '../src/scrapers';
+import { appendTelemetryRows, buildRow, SCRAPER_TABLE_HEADER } from '../src/scrapers/telemetry';
 import { getStore } from './store';
 import { formatDealAlert, sendTelegramMessage } from './telegram';
 import type {
@@ -18,10 +20,13 @@ import type {
   PricePoint,
   RawListing,
   ScanSummary,
+  ScraperRunLog,
+  SourceStatus,
 } from './types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_ALERTS_PER_SCAN = 10;
+const MAX_RUNS_STORED = 100;
 
 function isUsableRaw(raw: RawListing): boolean {
   return (
@@ -31,6 +36,29 @@ function isUsableRaw(raw: RawListing): boolean {
     Number.isFinite(raw.price) &&
     raw.price > 0
   );
+}
+
+function parseRunLog(value: string | undefined): ScraperRunLog[] {
+  if (!value) return [];
+  try {
+    const parsed = JSON.parse(value) as ScraperRunLog[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function runRowToMarkdown(row: ScraperRunLog): string {
+  return buildRow([
+    row.at,
+    row.source,
+    row.query,
+    row.via,
+    row.items,
+    row.latencyMs,
+    row.status,
+    row.note ?? '—',
+  ]);
 }
 
 /** Ejecuta un escaneo completo. Devuelve el resumen y lo guarda en app_meta. */
@@ -45,68 +73,120 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   const sinceIso = new Date(now.getTime() - cfg.medianWindowDays * DAY_MS).toISOString();
   const opts = scoreOptionsFromConfig(cfg);
   const sourceSummaries: ScanSummary['sources'] = [];
+  const priorMeta = await store.getMeta();
+  const allRuns: ScraperRunLog[] = [];
 
   // ---------------------------------------------------------------------
   // 1. Recolectar anuncios crudos de cada fuente activa.
   // ---------------------------------------------------------------------
   if (store.mode === 'demo') {
     const seeded = await store.getListings({ limit: 1000, includeBought: true });
-    const demoCount = seeded.filter((listing) => listing.source !== 'demo').length;
+    const demoCount = seeded.length;
     sourceSummaries.push({
       source: 'demo',
       ok: true,
       via: 'seed',
-      fetched: seeded.length,
+      fetched: demoCount,
       saved: 0,
       message: `Datos semilla deterministas (${demoCount} anuncios)`,
     });
+    const demoStatus: SourceStatus = {
+      source: 'demo',
+      status: 'ok',
+      items: demoCount,
+      latencyMs: 0,
+      at: nowIso,
+      via: 'seed',
+      message: null,
+    };
+    await store.setMeta('sourceStatus:demo', JSON.stringify(demoStatus));
   }
 
-  const adapters = getAdapters(cfg);
+  const sources = getSources(cfg);
   const fetchedRaw: RawListing[] = [];
 
-  for (const adapter of adapters) {
+  for (const source of sources) {
     let fetched = 0;
     let ok = false;
     let via: string | undefined;
     let blocked = false;
     const messages: string[] = [];
+    const sourceStarted = Date.now();
 
     for (const query of cfg.scrapeQueries) {
+      const context = { query, maxResults: cfg.maxResultsPerSource };
+      const attemptStarted = Date.now();
+      let payload;
       try {
-        const result = await adapter.fetchListings({ query, maxResults: cfg.maxResultsPerSource });
-        via = result.via ?? via;
-        if (result.ok) {
-          ok = true;
-          fetched += result.listings.length;
-          for (const raw of result.listings) {
-            if (isUsableRaw(raw)) fetchedRaw.push(raw);
-          }
-        } else if (result.message) {
-          messages.push(messages.length === 0 ? result.message : `${result.message}`);
-        }
-        if (result.blocked) {
-          blocked = true;
-          break;
-        }
+        payload = await source.fetch(context);
       } catch (error) {
-        messages.push(error instanceof Error ? error.message : 'Error desconocido');
+        payload = {
+          via: 'blocked' as const,
+          body: '',
+          notes: [error instanceof Error ? error.message : 'Error de red'],
+          blocked: false,
+          latencyMs: Date.now() - attemptStarted,
+        };
+      }
+
+      let parsed: RawListing[] = [];
+      try {
+        parsed = source.parse(payload, context);
+      } catch (error) {
+        payload.notes.push(`parse: ${error instanceof Error ? error.message : 'error'}`);
+      }
+      const usable = parsed.filter(isUsableRaw);
+      const items = usable.length;
+
+      if (items > 0) {
+        ok = true;
+        via = payload.via;
+        fetched += items;
+        fetchedRaw.push(...usable);
+      }
+      if (payload.notes.length > 0) messages.push(...payload.notes);
+
+      const run: ScraperRunLog = {
+        at: new Date().toISOString(),
+        source: source.id,
+        query,
+        via: payload.via,
+        items,
+        latencyMs: Date.now() - attemptStarted,
+        status: items > 0 ? 'ok' : payload.blocked ? 'blocked' : 'degraded',
+        note: payload.notes.length > 0 ? payload.notes.join(' | ') : undefined,
+      };
+      allRuns.push(run);
+
+      if (payload.blocked) {
+        blocked = true;
+        break;
       }
     }
 
+    const latencyMs = Date.now() - sourceStarted;
+    const status: SourceStatus['status'] = fetched > 0 ? 'ok' : blocked ? 'blocked' : 'degraded';
+    const sourceStatus: SourceStatus = {
+      source: source.id,
+      status,
+      items: fetched,
+      latencyMs,
+      at: new Date().toISOString(),
+      via,
+      message: messages.length > 0 ? Array.from(new Set(messages)).join(' | ') : null,
+    };
+    await store.setMeta(`sourceStatus:${source.id}`, JSON.stringify(sourceStatus));
+
     sourceSummaries.push({
-      source: adapter.id,
-      ok,
+      source: source.id,
+      ok: fetched > 0,
       via,
       fetched,
       saved: 0,
-      message: messages.length ? Array.from(new Set(messages)).join(' | ') : undefined,
+      message:
+        (blocksRemaining(blocked, sourceStatus.message ?? null) ?? undefined) ||
+        (status === 'degraded' && fetched === 0 ? 'La fuente devolvió 0 anuncios (degraded)' : undefined),
     });
-    if (blocked) {
-      // La fuente bloqueó la petición: no gastamos más peticiones en esta ejecución.
-      const entry = sourceSummaries[sourceSummaries.length - 1];
-      entry.message = `${entry.message ?? 'Bloqueada'} (se omiten las búsquedas restantes)`.trim();
-    }
   }
 
   // ---------------------------------------------------------------------
@@ -154,7 +234,7 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   }
 
   // ---------------------------------------------------------------------
-  // 3. Re-puntuar todos los anuncios activos (incluye los del seed demo y escaneos previos).
+  // 3. Re-puntuar todos los anuncios activos (incluye seed demo y escaneos previos).
   // ---------------------------------------------------------------------
   const afterUpsert = await store.getListings({ limit: 2000, includeBought: true });
   const active = afterUpsert.filter((listing) => listing.status === 'active');
@@ -226,6 +306,14 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
     }
   }
 
+  // ---------------------------------------------------------------------
+  // 6. Telemetría: filas en TELEMETRY.md + últimas ejecuciones en app_meta.
+  // ---------------------------------------------------------------------
+  const storedRuns = parseRunLog(priorMeta.scraperRuns);
+  const recentRuns = [...storedRuns, ...allRuns].slice(-MAX_RUNS_STORED);
+  await store.setMeta('scraperRuns', JSON.stringify(recentRuns));
+  appendTelemetryRows('SCRAPER_TELEMETRY', SCRAPER_TABLE_HEADER, allRuns.map(runRowToMarkdown));
+
   const finishedAt = new Date().toISOString();
   const summary: ScanSummary = {
     trigger,
@@ -242,6 +330,12 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   await store.setMeta('lastScanAt', finishedAt);
   await store.setMeta('lastScanSummary', JSON.stringify(summary));
   return summary;
+}
+
+function blocksRemaining(blocked: boolean, message: string | null): string | null {
+  if (!blocked) return message;
+  const base = message || 'Fuente bloqueada';
+  return `${base} (se omiten las búsquedas restantes)`;
 }
 
 /** Texto corto de una fuente para logs. */

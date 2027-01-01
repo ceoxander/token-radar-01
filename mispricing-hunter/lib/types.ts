@@ -170,6 +170,29 @@ export interface DashboardSummary {
   soldCount: number;
 }
 
+/** Estado persistido de cada fuente tras el último escaneo. */
+export interface SourceStatus {
+  source: string;
+  status: 'ok' | 'degraded' | 'blocked' | 'unknown';
+  items: number;
+  latencyMs: number;
+  at: string;
+  via?: string;
+  message?: string | null;
+}
+
+/** Una fila de telemetría por fuente, búsqueda y ejecución. */
+export interface ScraperRunLog {
+  at: string;
+  source: string;
+  query: string;
+  via: string;
+  items: number;
+  latencyMs: number;
+  status: 'ok' | 'degraded' | 'blocked';
+  note?: string;
+}
+
 export interface DashboardData {
   mode: StoreMode;
   now: string;
@@ -178,6 +201,7 @@ export interface DashboardData {
   purchases: Purchase[];
   summary: DashboardSummary;
   meta: Record<string, string>;
+  sourceStatus: Record<string, SourceStatus>;
   config: {
     resaleFeePct: number;
     dealDiscountThreshold: number;

@@ -237,6 +237,9 @@ export default function Dashboard({ initialData }: { initialData: DashboardData 
   };
 
   const summary = data.summary;
+  const degradedSources = Object.values(data.sourceStatus ?? {}).filter(
+    (status) => status.source !== 'demo' && (status.status === 'degraded' || status.status === 'blocked'),
+  );
   const kpiCurrency = dominantCurrency(data.listings) || data.config.defaultCurrency;
   const openPurchases = data.purchases.filter((purchase) => purchase.status === 'open');
   const expectedOpen = openPurchases.reduce((sum, purchase) => sum + (purchase.expectedProfit ?? 0), 0);
@@ -389,6 +392,20 @@ export default function Dashboard({ initialData }: { initialData: DashboardData 
             probar el panel sin credenciales. Añade <code className="rounded bg-slate-900 px-1">SUPABASE_URL</code> y{' '}
             <code className="rounded bg-slate-900 px-1">SUPABASE_SERVICE_ROLE_KEY</code> para usar anuncios reales y
             persistencia. Las compras del modo demo viven en memoria.
+          </div>
+        )}
+
+        {degradedSources.length > 0 && (
+          <div className="rounded-xl border border-amber-500/25 bg-amber-500/[0.06] px-4 py-3 text-xs text-amber-200/90">
+            <strong className="font-semibold text-amber-200">Fuentes degradadas en el último escaneo:</strong>{' '}
+            {degradedSources
+              .map((status) => {
+                const label = SOURCE_LABELS[status.source] ?? status.source;
+                const reason = status.status === 'blocked' ? 'bloqueada' : '0 anuncios';
+                return `${label}: ${reason}`;
+              })
+              .join(' · ')}
+            . Revisa el resumen del escaneo o TELEMETRY.md.
           </div>
         )}
 
