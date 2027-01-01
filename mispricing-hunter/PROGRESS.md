@@ -251,7 +251,7 @@ export function getSiteUrl(): string; // APP_URL | NEXT_PUBLIC_APP_URL | http://
 - La rama local `main` estaba desactualizada (`6efccae`, historial distinto de `origin/main`); se sincronizó con `origin/main` (`971e104`) y después se hizo merge fast-forward de `submission` (`e884f53`). Push `origin main` aceptado sin forzar (`971e104..e884f53`). `submission` no se borró.
 - `main` ya contiene `.github/workflows/` (`ci.yml` y `cron.yml`). `gh workflow list` muestra ambos activos en la rama por defecto: `CI` y `Cron (scan y digest)`.
 - Schedule activo en `cron.yml` (sin cambios): `*/10 * * * *` para `scan` y `0 12 * * *` para `digest` (12:00 UTC).
-- El repo mezcla el proyecto viejo **token-radar** (`dashboard/`, `lib/`, `main.ts`, `vendor/`, `screenshots/`, `.makefun/`) con el MVP de `mispricing-hunter/` y la landing de la raíz. Los ficheros viejos se quedan por ahora; la limpieza queda pendiente en un commit aparte.
+- El repo mezclaba el proyecto viejo **token-radar** (`dashboard/`, `lib/`, `main.ts`, `vendor/`, `screenshots/`, `.makefun/`) con el MVP de `mispricing-hunter/` y la landing de la raíz. Limpieza hecha en commit aparte `c90a2cb` (11 ficheros borrados); `submission` realineada con `main` en el mismo hash.
 - **Cron no verificado**: la URL temporal `https://rushing-kazoo-eb5xfw2.tmp.now` caducó (`/api/health` → HTTP 307 a `https://vercel.com/deployment-expired`). No se lanzó el run de `cron.yml`; `APP_URL` es temporal y hay que sustituirla tras el deploy real. Detalle en `BLOCKERS.md` (B-004) y `CREDENCIALES.md`.
 
 ---
