@@ -6,3 +6,7 @@ check-req.mjs
 system-prompt.txt
 package-lock.json
 .DS_Store
+
+.wallets/
+reports/
+data/
