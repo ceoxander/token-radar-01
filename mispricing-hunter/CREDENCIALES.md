@@ -46,12 +46,12 @@ Reglas:
 
 ## Estado actual (2027-01-01)
 
-Repositorio: `ceoxander/token-radar-01` (rama `submission`). Configurados con `gh secret set`:
+Repositorio: `ceoxander/token-radar-01` (rama `main`, tras el merge fast-forward del 2027-01-01). Configurados con `gh secret set`:
 
 | Secreto | Estado | Nota |
 | --- | --- | --- |
 | `CRON_SECRET` | configurado | 64 hex; solo se registran los 4 primeros caracteres (`3702`). |
-| `APP_URL` | configurado (temporal) | `https://rushing-kazoo-eb5xfw2.tmp.now` — deploy anónimo temporal de Vercel que responde `/api/health` 200 (`mode=demo`). Caduca (~1 h) y no admite crons. Hay que sustituirlo por la URL de producción cuando exista el deploy real. |
+| `APP_URL` | configurado (temporal, caducado) | `https://rushing-kazoo-eb5xfw2.tmp.now` — deploy anónimo temporal de Vercel (`mode=demo`). Ya caducó: `/api/health` responde HTTP 307 → `https://vercel.com/deployment-expired`. **Hay que sustituirlo** por la URL de producción con `gh secret set APP_URL --body "<url>"` cuando exista el deploy real. El cron no está verificado hasta entonces. |
 
 ## Si falta un secreto
 
