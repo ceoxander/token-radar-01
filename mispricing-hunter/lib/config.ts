@@ -69,7 +69,8 @@ export interface AppConfig {
 }
 
 export function getConfig(): AppConfig {
-  const supabaseUrl = (process.env.SUPABASE_URL ?? '').trim();
+  // Acepta también los nombres del panel de Supabase (NEXT_PUBLIC_*).
+  const supabaseUrl = (process.env.SUPABASE_URL ?? process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
   const supabaseServiceRoleKey = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim();
   const hasSupabase = Boolean(supabaseUrl && supabaseServiceRoleKey);
 
@@ -77,7 +78,12 @@ export function getConfig(): AppConfig {
     mode: hasSupabase ? 'supabase' : 'demo',
     supabaseUrl,
     supabaseServiceRoleKey,
-    supabaseAnonKey: (process.env.SUPABASE_ANON_KEY ?? '').trim(),
+    supabaseAnonKey: (
+      process.env.SUPABASE_ANON_KEY ??
+      process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ??
+      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
+      ''
+    ).trim(),
     dashboardUser: process.env.DASHBOARD_USER?.trim() || 'admin',
     dashboardPassword: process.env.DASHBOARD_PASSWORD ?? '',
     cronSecret: process.env.CRON_SECRET ?? '',

@@ -62,8 +62,12 @@ Proyecto `mispricing-hunter` (equipo `xander-acba`). Configuradas con `vercel en
 | `APP_URL` | `https://mispricing-hunter.vercel.app` |
 | `CRON_SECRET` | 64 hex, igual que el secreto de GitHub Actions. |
 | `AUTH_SECRET` | 24 bytes hex, para firmar cookies del modo demo. |
+| `SUPABASE_URL` | `https://ujmwgvppkscduppcjftm.supabase.co` (proyecto nuevo, 2027-01-01). |
+| `SUPABASE_ANON_KEY` | Publishable key (`sb_publishable_…`) del proyecto. Solo se usa en el servidor para Supabase Auth. Valor oculto. |
 
-Faltan (opcionales hasta tener credenciales): `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_CHANNEL_ID`, `TELEGRAM_WEBHOOK_SECRET`, `DASHBOARD_USER`, `DASHBOARD_PASSWORD`, `LEMONSQUEEZY_*`.
+Faltan (opcionales hasta tener credenciales): `SUPABASE_SERVICE_ROLE_KEY` (necesaria para salir del modo demo y leer/escribir datos), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_CHANNEL_ID`, `TELEGRAM_WEBHOOK_SECRET`, `DASHBOARD_USER`, `DASHBOARD_PASSWORD`, `LEMONSQUEEZY_*`.
+
+Pendiente en Supabase: ejecutar `supabase/migrations/0001_init.sql` a `0004_categories.sql` en orden. Sin tablas, el modo demo sigue activo aunque se cargue la service role key.
 
 ## Si falta un secreto
 

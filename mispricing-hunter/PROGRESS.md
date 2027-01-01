@@ -263,6 +263,13 @@ export function getSiteUrl(): string; // APP_URL | NEXT_PUBLIC_APP_URL | http://
 - Runs verificados: `scan` `53137552585` verde (HTTP 200; modo demo; 50 anuncios; 15 gangas; fuentes reales bloqueadas, ver B-002) y `digest` `53137627891` verde (HTTP 200; envío omitido: Telegram no configurado, ver B-005).
 - Pendiente: conectar el repo de GitHub al proyecto de Vercel (`vercel git connect` falló por falta de Login Connection) para auto-deploy en cada push; dominio propio opcional.
 
+**Supabase creado y credenciales parciales cargadas (2027-01-01):**
+- Proyecto Supabase nuevo: `https://ujmwgvppkscduppcjftm.supabase.co`. Verificado con `curl`: `/auth/v1/health` → 200; `/rest/v1/listings` → 404 `PGRST205` (aún no hay tablas, como se espera).
+- `lib/config.ts` acepta también los nombres del panel de Supabase (`NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` / `NEXT_PUBLIC_SUPABASE_ANON_KEY`) como alternativa a `SUPABASE_URL` y `SUPABASE_ANON_KEY`; quita la barra final de la URL. Los helpers de `@supabase/ssr` ya existían en `lib/auth.ts`; no se añadieron archivos nuevos.
+- Cargadas en `.env.local` (ignorado) y en Vercel producción: `SUPABASE_URL` y `SUPABASE_ANON_KEY` (publishable key). Redesplegado: `/api/health` → 200 `mode=demo`.
+- El modo sigue en `demo` porque falta `SUPABASE_SERVICE_ROLE_KEY` (sin ella `getConfig().mode` es `demo`) y las migraciones `0001`–`0004` no se han ejecutado (no hay forma de ejecutar DDL con la publishable key).
+- Siguiente: aplicar migraciones y cargar `SUPABASE_SERVICE_ROLE_KEY` para activar Supabase Auth y datos reales (B-001).
+
 ---
 
 ## Reporte de gates

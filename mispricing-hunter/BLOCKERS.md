@@ -3,7 +3,7 @@
 Formato: fase · bloqueo · impacto · mitigación · cómo desbloquear.
 
 ## B-001 · Fase 0-6 · Sin credenciales de servicios externos
-- **Bloqueo:** el entorno no tiene `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `LEMONSQUEEZY_WEBHOOK_SECRET`, `VERCEL_TOKEN` ni CLI de Vercel/Supabase instalada. Tampoco hay `.env.local`.
+- **Bloqueo:** el entorno no tiene `SUPABASE_SERVICE_ROLE_KEY` (ni forma de ejecutar migraciones SQL), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `LEMONSQUEEZY_WEBHOOK_SECRET`. `SUPABASE_URL` y `SUPABASE_ANON_KEY` ya están cargadas en Vercel y `.env.local` (2027-01-01); el CLI de Vercel está instalado y el deploy de producción funciona.
 - **Impacto:** no se puede validar Supabase Auth real, migraciones reales, envío real de Telegram, checkout/webhook real de Lemon Squeezy ni despliegue de producción. Fase 3 validada con auth demo local y HMAC local; `SUPABASE_ANON_KEY` ausente mantiene la auth en modo demo; el deploy temporal anónimo cubre solo la URL pública de demostración (B-004).
 - **Mitigación:** modo demo en memoria para auth, suscripciones y datos; tests con HMAC local para webhook; QA de entrega y `/start` con tests unitarios; `vercel.json` y guía de deploy listos.
 - **Desbloquear:** definir las variables en `.env.local` (local) y en Vercel (producción); ejecutar `supabase/migrations/*.sql`; crear bot con @BotFather.
