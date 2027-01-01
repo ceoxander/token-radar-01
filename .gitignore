@@ -4,7 +4,7 @@ out2/
 *.tar.gz
 check-req.mjs
 system-prompt.txt
-package-lock.json
+/package-lock.json
 .DS_Store
 
 .wallets/
