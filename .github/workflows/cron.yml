@@ -23,11 +23,8 @@ on:
 permissions:
   contents: read
 
-# Los comandos se ejecutan dentro de la carpeta del subproyecto.
-defaults:
-  run:
-    working-directory: mispricing-hunter
-
+# Los jobs solo usan curl (no leen ficheros del repo): no necesitan checkout
+# ni working-directory; el runner arranca en la raíz del repositorio.
 jobs:
   scan:
     name: Escaneo cada 10 minutos
