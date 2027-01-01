@@ -239,6 +239,14 @@ export function getSiteUrl(): string; // APP_URL | NEXT_PUBLIC_APP_URL | http://
 
 **Validación de la corrección:** YAML validado con el paquete `yaml` ya instalado (no hay PyYAML ni `js-yaml` en la máquina); `npm run typecheck` OK, `npm test` 38/38, `npm run build` OK y `node scripts/smoke.mjs http://localhost:3100` 3/3 con exit 0.
 
+**Publicación (2027-01-01):**
+- Remoto: `origin` ya existía → `https://github.com/ceoxander/token-radar-01` (no se creó repo nuevo). Rama publicada: `submission` → `origin/submission`; push aceptado sin forzar.
+- Commits de publicación: `1ba30a0` (ignorar datos locales: `data/`, `.wallets/`, `reports/`), `62809ed` (trackear `index.html`, `script.js`, `style.css` y `tools/`), `7d6ad56` (`submission` añadida a `on.push.branches` de `ci.yml`), `f478598` (anclar `/package-lock.json` en `.gitignore` y versionar el lockfile de `mispricing-hunter`).
+- Primer run de CI (push `62809ed`): falló en 8 s. Causa: `Some specified paths were not resolved, unable to cache dependencies` — el `.gitignore` raíz ignoraba `package-lock.json` en cualquier carpeta, así que el lockfile de `mispricing-hunter` no estaba en git. Corregido en `f478598`.
+- Segundo run de CI (`53109184130`, push `f478598`): verde en 43 s — `npm ci`, typecheck, tests (38/38) y build OK.
+- Secretos: `CRON_SECRET` (64 hex) y `APP_URL` (URL temporal; ver `CREDENCIALES.md`) configurados en el repo; `gh secret list` los muestra.
+- **Cron no verificado**: `gh workflow run cron.yml` responde 404 (`workflow cron.yml not found on the default branch`). `workflow_dispatch` y `schedule` solo funcionan para workflows presentes en la rama por defecto (`main`), y `cron.yml` existe solo en `submission`. Hace falta mergear `submission` a `main` (pendiente de decisión) para poder lanzar y programar el cron.
+
 ---
 
 ## Reporte de gates

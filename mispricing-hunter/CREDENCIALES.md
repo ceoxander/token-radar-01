@@ -44,6 +44,15 @@ Reglas:
 - No escribir el valor en el repositorio, en issues ni en chats.
 - Si se filtra, generar uno nuevo y actualizarlo en ambos sitios a la vez.
 
+## Estado actual (2027-01-01)
+
+Repositorio: `ceoxander/token-radar-01` (rama `submission`). Configurados con `gh secret set`:
+
+| Secreto | Estado | Nota |
+| --- | --- | --- |
+| `CRON_SECRET` | configurado | 64 hex; solo se registran los 4 primeros caracteres (`3702`). |
+| `APP_URL` | configurado (temporal) | `https://rushing-kazoo-eb5xfw2.tmp.now` — deploy anónimo temporal de Vercel que responde `/api/health` 200 (`mode=demo`). Caduca (~1 h) y no admite crons. Hay que sustituirlo por la URL de producción cuando exista el deploy real. |
+
 ## Si falta un secreto
 
 El workflow de cron falla con un mensaje explícito:
