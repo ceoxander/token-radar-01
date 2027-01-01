@@ -2,7 +2,7 @@
 
 Detector de anuncios por debajo del precio de mercado. Recolecta listados públicos de MercadoLibre, Wallapop y eBay (y Facebook Marketplace de forma opcional), normaliza precio, modelo, categoría, zona, ubicación y reputación del vendedor, y avisa por Telegram cuando un anuncio está **muy por debajo de la mediana de su modelo y zona (z-score robusto ≥ 3 por defecto) en los últimos 30 días** y el vendedor tiene reputación aceptable.
 
-Incluye una landing pública en `/` con copy en español, demo de 5 gangas y planes; y un panel privado en `/panel` con auth (Supabase Auth o modo demo local), tabla ordenable, filtros, histórico de precios por modelo, gráfico por modelo, botón **Comprar** y registro de **P&L** para medir el acierto real. Las suscripciones se activan con el webhook firmado de Lemon Squeezy y cada plan tiene un límite diario de alertas.
+Incluye una landing pública en `/` con copy en español, demo de 5 gangas y planes; y un panel privado en `/panel` con auth (Supabase Auth o modo demo local), tabla ordenable, filtros, histórico de precios por modelo, gráfico por modelo, botón **Comprar** y registro de **P&L** para medir el acierto real. Las suscripciones se activan con el webhook firmado de Stripe y cada plan tiene un límite diario de alertas.
 
 Stack: Next.js 15 + TypeScript + Tailwind CSS v4 + Supabase (Postgres) + cron de Vercel + Telegram Bot API + Cheerio. Sin dependencias de pago.
 
@@ -154,8 +154,8 @@ Copia `.env.example` a `.env.local` (local) o configúralas en Vercel.
 | `SUPABASE_ANON_KEY` | No (demo) | Necesaria para Supabase Auth (login/registro). Sin ella, el panel usa auth demo local. |
 | `AUTH_SECRET` | Recomendada en producción | Secreto para firmar cookies de sesión del modo demo. |
 | `DASHBOARD_USER` / `DASHBOARD_PASSWORD` | Opcional | HTTP Basic Auth del propietario para `/panel` y sus APIs (acceso alternativo). |
-| `LEMONSQUEEZY_WEBHOOK_SECRET` | Para pagos | Signing secret del webhook; se valida `X-Signature` (HMAC-SHA256) y se responde 401 a firma inválida. |
-| `LEMONSQUEEZY_CHECKOUT_URL_PRO` / `LEMONSQUEEZY_CHECKOUT_URL_BUSINESS` | Para pagos | URLs de checkout de cada plan (o `LEMONSQUEEZY_CHECKOUT_URL` común). |
+| `STRIPE_WEBHOOK_SECRET` | Para pagos | Signing secret del webhook (`whsec_…`); se valida `Stripe-Signature` (HMAC-SHA256) y se responde 401 a firma inválida. |
+| `STRIPE_PAYMENT_LINK_PRO` / `STRIPE_PAYMENT_LINK_BUSINESS` | Para pagos | URLs de Payment Link de cada plan (o `STRIPE_PAYMENT_LINK` común). |
 | `CRON_SECRET` | Sí en producción | Vercel lo envía como `Authorization: Bearer <CRON_SECRET>` al cron. |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Para alertas | Token de @BotFather y chat del propietario (el bot debe estar dentro). |
 | `TELEGRAM_CHANNEL_ID` | Para el digest | Canal (por ejemplo `@mi_canal` o `-100…`) donde se publica el digest diario; si falta usa `TELEGRAM_CHAT_ID`. |
@@ -224,7 +224,7 @@ Formato de alerta: descuento, título, precio, mediana y muestras, margen estima
    - **Panel (opcional):** `DASHBOARD_USER`, `DASHBOARD_PASSWORD` (acceso Basic Auth del propietario).
    - **Cron:** `CRON_SECRET` (`openssl rand -hex 24`).
    - **Telegram:** `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_CHANNEL_ID`, `TELEGRAM_WEBHOOK_SECRET` (`openssl rand -hex 24`).
-   - **Pagos:** `LEMONSQUEEZY_WEBHOOK_SECRET`, `LEMONSQUEEZY_CHECKOUT_URL_PRO`, `LEMONSQUEEZY_CHECKOUT_URL_BUSINESS`.
+   - **Pagos:** `STRIPE_WEBHOOK_SECRET`, `STRIPE_PAYMENT_LINK_PRO`, `STRIPE_PAYMENT_LINK_BUSINESS`.
    - **Scraping:** `SCRAPE_QUERIES`, opcional `MELI_ACCESS_TOKEN`, `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_ACCESS_TOKEN`, `SCRAPER_PROXY_URL`.
    - **Verticales:** `CATEGORIES_FILE` solo si usas otra ruta; por defecto `config/categories.yaml` viaja en el bundle (`outputFileTracingIncludes`).
 5. Deploy (`vercel --prod` o push a `main`). Sin `VERCEL_TOKEN`/login se puede crear un deploy temporal anónimo con `npx vercel deploy --temporary --yes --local-config <json sin crons>`: expira en ~1 hora, va en modo demo y no admite crons ni variables.
@@ -235,7 +235,7 @@ Formato de alerta: descuento, título, precio, mediana y muestras, margen estima
    - Vercel Cron envía `Authorization: Bearer <CRON_SECRET>` automáticamente si `CRON_SECRET` está definido.
    - **Plan Hobby:** Vercel limita los crons a una vez al día. Para cada 10 minutos usa Vercel Pro (~20 USD/mes) o una alternativa gratuita que llame cada 10 minutos con `curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://tu-dominio/api/cron/scan` (GitHub Actions programado o cron-job.org), dejando el cron diario de Vercel como respaldo.
 8. **Webhook de Telegram:** `curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" -d "url=https://tu-dominio/api/telegram/webhook&secret_token=$TELEGRAM_WEBHOOK_SECRET"`.
-9. **Webhook de Lemon Squeezy:** apunta a `https://tu-dominio/api/webhooks/lemonsqueezy` con los eventos `order_created`, `subscription_created`, `subscription_updated`, `subscription_cancelled`, `subscription_resumed`, `subscription_expired`, `subscription_paused`.
+9. **Webhook de Stripe:** apunta a `https://tu-dominio/api/webhooks/stripe` con los eventos `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated` y `customer.subscription.deleted`.
 10. **Verificación post-deploy:**
     ```bash
     curl -fsS https://tu-dominio/api/health
@@ -252,12 +252,14 @@ Formato de alerta: descuento, título, precio, mediana y muestras, margen estima
 - El panel exige sesión (Supabase Auth o auth demo local) o Basic Auth si defines `DASHBOARD_PASSWORD`. En producción configura `SUPABASE_ANON_KEY` y `AUTH_SECRET`.
 - Planes y límites diarios de alertas en `lib/plans.ts`: Gratis `0 USD` (2 alertas/día), Pro `9 USD/mes` (25/día), Negocio `15 USD/mes` (100/día). El límite se aplica por suscriptor con `telegram_chat_id` activo y contador diario en `app_meta` (`alertUsage:<email>:<fecha>`).
 
-### Pagos con Lemon Squeezy
+### Pagos con Stripe
 
-1. Crea la tienda y los productos/variantes `Pro` y `Negocio`; guarda sus URLs de checkout en `LEMONSQUEEZY_CHECKOUT_URL_PRO` y `LEMONSQUEEZY_CHECKOUT_URL_BUSINESS`.
-2. Configura el webhook en Lemon Squeezy apuntando a `https://<tu-dominio>/api/webhooks/lemonsqueezy` con los eventos `order_created`, `subscription_created`, `subscription_updated`, `subscription_cancelled`, `subscription_resumed`, `subscription_expired` y `subscription_paused`.
-3. Copia el signing secret a `LEMONSQUEEZY_WEBHOOK_SECRET`. El endpoint verifica `X-Signature = hex(HMAC_SHA256(rawBody, secret))`; responde `200` con firma válida y `401` con firma inválida.
-4. El plan se asocia por el email del comprador (`attributes.user_email` o `meta.custom_data.email`); incluye `custom_data.plan` (`pro`/`business`) en el checkout si quieres forzar el plan.
+Lemon Squeezy dejó de aceptar cuentas nuevas (anuncio del 2026-11-16) y cierra el 2027-03-31; la pasarela es ahora **Stripe** (Payment Links + webhook). No hace falta el SDK de Stripe: la firma se verifica con `node:crypto`.
+
+1. Crea los productos recurrentes `Pro` (9 USD/mes) y `Negocio` (15 USD/mes) y sus Payment Links en el panel de Stripe; guarda las URLs en `STRIPE_PAYMENT_LINK_PRO` y `STRIPE_PAYMENT_LINK_BUSINESS`.
+2. Configura el webhook en Stripe apuntando a `https://<tu-dominio>/api/webhooks/stripe` con los eventos `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated` y `customer.subscription.deleted`.
+3. Copia el signing secret (`whsec_…`) a `STRIPE_WEBHOOK_SECRET`. El endpoint verifica `Stripe-Signature = t=<ts>,v1=hex(HMAC_SHA256("<ts>.<cuerpo>", secret))` con tolerancia de 5 minutos; responde `200` con firma válida y `401` con firma inválida.
+4. El plan se deduce del importe del pago (900 = `pro`, 1500 = `business`) o de `metadata.plan`; el email llega en `checkout.session.completed` y los eventos de suscripción se asocian por el id de suscripción guardado.
 5. Ejecuta las migraciones `0001`, `0002`, `0003` y `0004` en orden en Supabase SQL Editor.
 
 ### Categorías (verticales) por YAML

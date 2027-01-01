@@ -38,13 +38,22 @@ export function alertsRemaining(plan: PlanId, usedToday: number): number {
   return Math.max(0, limit - used);
 }
 
-/** URL de checkout de Lemon Squeezy por plan (null para gratis o si no está configurada). */
+/** URL de checkout de Stripe (Payment Link) por plan (null para gratis o si no está configurada). */
 export function checkoutUrlForPlan(plan: PlanId): string | null {
   if (plan === 'free') return null;
   const specific =
     plan === 'pro'
-      ? process.env.LEMONSQUEEZY_CHECKOUT_URL_PRO
-      : process.env.LEMONSQUEEZY_CHECKOUT_URL_BUSINESS;
-  const raw = (specific || process.env.LEMONSQUEEZY_CHECKOUT_URL || '').trim();
+      ? process.env.STRIPE_PAYMENT_LINK_PRO
+      : process.env.STRIPE_PAYMENT_LINK_BUSINESS;
+  const raw = (specific || process.env.STRIPE_PAYMENT_LINK || '').trim();
   return raw || null;
+}
+
+/** Deduce el plan por el importe en centavos (900 → pro, 1500 → business). */
+export function planFromAmount(amountCents: number | null | undefined): PlanId | null {
+  if (typeof amountCents !== 'number' || !Number.isFinite(amountCents) || amountCents <= 0) return null;
+  for (const id of PLAN_ORDER) {
+    if (id !== 'free' && Math.round(PLAN_LIMITS[id].priceUsd * 100) === amountCents) return id;
+  }
+  return null;
 }

@@ -221,7 +221,7 @@ export default async function HomePage() {
           <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6">
             <h2 className="text-2xl font-semibold tracking-tight text-slate-50">Precios simples</h2>
             <p className="mt-2 max-w-2xl text-sm text-slate-400">
-              Empieza gratis y sube de plan cuando quieras más alertas al día. El pago se gestiona con Lemon Squeezy y
+              Empieza gratis y sube de plan cuando quieras más alertas al día. El pago se gestiona con Stripe y
               el plan se activa automáticamente en tu cuenta por email.
             </p>
             <div className="mt-8 grid gap-4 md:grid-cols-3">
@@ -269,7 +269,7 @@ export default async function HomePage() {
                     </a>
                     {plan.id !== 'free' && !plan.checkoutUrl && (
                       <p className="mt-2 text-[11px] text-amber-300/80">
-                        Checkout de Lemon Squeezy pendiente de configurar; al crear la cuenta te avisamos.
+                        Checkout de Stripe pendiente de configurar; al crear la cuenta te avisamos.
                       </p>
                     )}
                   </div>

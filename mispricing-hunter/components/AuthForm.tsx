@@ -76,7 +76,7 @@ export default function AuthForm({ initialMode, plan = null }: AuthFormProps) {
       {mode === 'signup' && plan && (
         <p className="rounded-lg border border-emerald-500/25 bg-emerald-500/[0.06] px-3 py-2 text-xs text-emerald-200/90">
           Plan elegido: <strong className="uppercase">{plan}</strong>. Crea tu cuenta con este email y después completa el
-          pago en Lemon Squeezy; el plan se activa automáticamente.
+          pago en Stripe; el plan se activa automáticamente.
         </p>
       )}
 

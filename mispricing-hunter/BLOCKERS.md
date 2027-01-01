@@ -2,11 +2,11 @@
 
 Formato: fase · bloqueo · impacto · mitigación · cómo desbloquear.
 
-## B-001 · Fase 0-6 · Sin credenciales de Lemon Squeezy ni datos reales de scraping
-- **Bloqueo:** el entorno no tiene `LEMONSQUEEZY_*` ni datos reales de scraping (B-002). Supabase está completo (URL, anon key y service role key en Vercel y `.env.local`; migraciones `0001`–`0004` aplicadas) y Telegram está configurado y validado (ver B-005 cerrado, 2027-01-01).
-- **Impacto:** quedan sin validar el checkout/webhook real de Lemon Squeezy y el panel con anuncios reales (las fuentes siguen bloqueadas, B-002; el panel en `mode=supabase` arranca vacío). Supabase Auth, el panel con sesión real, Telegram y `/start` ya están validados.
-- **Mitigación:** tests con HMAC local para el webhook de Lemon Squeezy.
-- **Desbloquear:** tienda y webhook en Lemon Squeezy; fuentes reales o tokens para B-002.
+## B-001 · Fase 0-6 · Sin credenciales de cobro (Stripe) ni gangas reales todavía
+- **Bloqueo:** Lemon Squeezy dejó de aceptar cuentas nuevas el 2026-11-16 y cierra el 2027-03-31. El 2027-01-01 se migró el cobro a **Stripe** (Payment Links + webhook firmado en `/api/webhooks/stripe`); faltan la cuenta de Stripe, los Payment Links (`STRIPE_PAYMENT_LINK_PRO`, `STRIPE_PAYMENT_LINK_BUSINESS`) y el secreto del webhook (`STRIPE_WEBHOOK_SECRET`). Supabase y Telegram están completos y validados (B-005 cerrado).
+- **Impacto:** el checkout y el webhook reales de Stripe quedan sin validar; los botones de plan siguen apuntando al registro hasta tener los links. El panel y la landing ya usan datos reales de Vinted (B-002 parcial).
+- **Mitigación:** `lib/stripe.ts` verifica la firma HMAC SHA-256 (`Stripe-Signature`) y traduce `checkout.session.completed` y `customer.subscription.*`; probado con tests locales.
+- **Desbloquear:** crear la cuenta de Stripe, dos Payment Links (Pro 9 USD/mes y Negocio 15 USD/mes) y el webhook hacia `https://mispricing-hunter.vercel.app/api/webhooks/stripe`; cargar las tres variables en Vercel.
 
 ## B-002 · Fase 1 · Scraping en vivo parcial: Vinted responde, ML/eBay/Wallapop bloqueados
 - **Bloqueo:** MercadoLibre redirige a verificación de cuenta, eBay responde 403 y Wallapop responde 403 en su API web; no hay tokens oficiales (`MELI_ACCESS_TOKEN`, eBay OAuth).

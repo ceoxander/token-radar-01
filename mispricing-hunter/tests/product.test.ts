@@ -8,7 +8,7 @@ import {
   verifySessionToken,
 } from '../lib/session';
 import { alertsRemaining, checkoutUrlForPlan, normalizePlan, PLAN_LIMITS } from '../lib/plans';
-import { parseLemonEvent, verifyLemonSignature } from '../lib/lemonsqueezy';
+import { parseStripeEvent, verifyStripeSignature } from '../lib/stripe';
 import { MemoryStore } from '../lib/store/memory';
 import type { Subscription } from '../lib/types';
 
@@ -48,62 +48,74 @@ test('planes: límites diarios de alertas y normalización', () => {
   assert.equal(normalizePlan('raro'), 'free');
   assert.equal(normalizePlan(undefined), 'free');
 
-  const previous = process.env.LEMONSQUEEZY_CHECKOUT_URL_PRO;
-  process.env.LEMONSQUEEZY_CHECKOUT_URL_PRO = 'https://ejemplo.lemonsqueezy.com/checkout/pro';
-  assert.equal(checkoutUrlForPlan('pro'), 'https://ejemplo.lemonsqueezy.com/checkout/pro');
+  const previous = process.env.STRIPE_PAYMENT_LINK_PRO;
+  process.env.STRIPE_PAYMENT_LINK_PRO = 'https://buy.stripe.com/test_pro';
+  assert.equal(checkoutUrlForPlan('pro'), 'https://buy.stripe.com/test_pro');
   assert.equal(checkoutUrlForPlan('free'), null);
-  if (previous === undefined) delete process.env.LEMONSQUEEZY_CHECKOUT_URL_PRO;
-  else process.env.LEMONSQUEEZY_CHECKOUT_URL_PRO = previous;
+  if (previous === undefined) delete process.env.STRIPE_PAYMENT_LINK_PRO;
+  else process.env.STRIPE_PAYMENT_LINK_PRO = previous;
 });
 
-test('webhook Lemon Squeezy: firma HMAC válida e inválida', () => {
+test('webhook Stripe: firma HMAC válida e inválida', () => {
   const secret = 'whsec_prueba';
-  const body = '{"meta":{"event_name":"order_created"},"data":{"id":"1"}}';
-  const good = createHmac('sha256', secret).update(body).digest('hex');
-  assert.equal(verifyLemonSignature(body, good, secret), true);
-  assert.equal(verifyLemonSignature(body, 'deadbeef', secret), false);
-  assert.equal(verifyLemonSignature(body, good, 'otro'), false);
-  assert.equal(verifyLemonSignature(body, null, secret), false);
+  const body = '{"type":"checkout.session.completed"}';
+  const ts = Math.floor(Date.now() / 1000);
+  const good = `t=${ts},v1=${createHmac('sha256', secret).update(`${ts}.${body}`).digest('hex')}`;
+  assert.equal(verifyStripeSignature(body, good, secret), true);
+  assert.equal(verifyStripeSignature(body, `t=${ts},v1=deadbeef`, secret), false);
+  assert.equal(verifyStripeSignature(body, good, 'otro'), false);
+  assert.equal(verifyStripeSignature(body, null, secret), false);
   // Cuerpo alterado tras firmar → inválido.
-  assert.equal(verifyLemonSignature(`${body} `, good, secret), false);
+  assert.equal(verifyStripeSignature(`${body} `, good, secret), false);
+  // Marca de tiempo vieja → inválida.
+  const oldTs = ts - 10_000;
+  const old = `t=${oldTs},v1=${createHmac('sha256', secret).update(`${oldTs}.${body}`).digest('hex')}`;
+  assert.equal(verifyStripeSignature(body, old, secret), false);
 });
 
-test('webhook Lemon Squeezy: traduce order_created y subscription_updated', () => {
-  const order = parseLemonEvent({
-    meta: { event_name: 'order_created', custom_data: { plan: 'pro' } },
+test('webhook Stripe: traduce checkout y eventos de suscripción', () => {
+  const checkout = parseStripeEvent({
+    type: 'checkout.session.completed',
     data: {
-      id: 'order-1',
-      type: 'orders',
-      attributes: { user_email: 'Comprador@Ejemplo.com', status: 'paid', first_order_item: { variant_name: 'Pro' } },
+      object: {
+        mode: 'subscription',
+        amount_total: 900,
+        customer_details: { email: 'Comprador@Ejemplo.com' },
+        subscription: 'sub_123',
+      },
     },
   });
-  assert.equal(order.handled, true);
-  if (order.handled) {
-    assert.equal(order.update?.email, 'comprador@ejemplo.com');
-    assert.equal(order.update?.plan, 'pro');
-    assert.equal(order.update?.status, 'active');
+  assert.equal(checkout.handled, true);
+  if (checkout.handled) {
+    assert.equal(checkout.update?.email, 'comprador@ejemplo.com');
+    assert.equal(checkout.update?.plan, 'pro');
+    assert.equal(checkout.update?.status, 'active');
+    assert.equal(checkout.update?.providerSubscriptionId, 'sub_123');
   }
 
-  const cancelled = parseLemonEvent({
-    meta: { event_name: 'subscription_cancelled' },
+  const cancelled = parseStripeEvent({
+    type: 'customer.subscription.deleted',
     data: {
-      id: 'sub-9',
-      type: 'subscriptions',
-      attributes: { user_email: 'x@y.com', status: 'cancelled', variant_name: 'Negocio' },
+      object: {
+        id: 'sub_123',
+        status: 'canceled',
+        items: { data: [{ price: { unit_amount: 1500 }, current_period_end: 1769000000 }] },
+      },
     },
   });
   assert.equal(cancelled.handled, true);
   if (cancelled.handled) {
+    assert.equal(cancelled.update?.email, null);
     assert.equal(cancelled.update?.plan, 'business');
     assert.equal(cancelled.update?.status, 'cancelled');
-    assert.equal(cancelled.update?.providerSubscriptionId, 'sub-9');
+    assert.equal(cancelled.update?.providerSubscriptionId, 'sub_123');
+    assert.ok(cancelled.update?.currentPeriodEnd?.startsWith('2026-'));
   }
 
   // Evento no gestionado → ignored.
-  assert.deepEqual(parseLemonEvent({ meta: { event_name: 'license_key_created' } }), { handled: false });
-  // Evento gestionado sin email → update null.
-  const noEmail = parseLemonEvent({ meta: { event_name: 'order_created' }, data: { attributes: {} } });
-  assert.deepEqual(noEmail, { handled: true, update: null });
+  assert.deepEqual(parseStripeEvent({ type: 'charge.succeeded' }), { handled: false });
+  // Evento gestionado sin objeto → update null.
+  assert.deepEqual(parseStripeEvent({ type: 'customer.subscription.updated' }), { handled: true, update: null });
 });
 
 test('suscripciones en el almacén: alta, actualización de plan y listado', async () => {
@@ -130,7 +142,7 @@ test('suscripciones en el almacén: alta, actualización de plan y listado', asy
   const upgraded = await store.upsertSubscription({
     ...created,
     plan: 'pro',
-    provider: 'lemonsqueezy',
+    provider: 'stripe',
     providerSubscriptionId: 'sub-1',
     status: 'active',
   });

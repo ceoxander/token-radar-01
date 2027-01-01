@@ -104,23 +104,23 @@ test('formatPublicStats: resume operaciones, aciertos y P&L', () => {
 });
 
 test('buildStartReply y subscriptionLink: enlace de suscripción y contador', () => {
-  const previousCheckout = process.env.LEMONSQUEEZY_CHECKOUT_URL_PRO;
+  const previousCheckout = process.env.STRIPE_PAYMENT_LINK_PRO;
   const previousApp = process.env.APP_URL;
-  delete process.env.LEMONSQUEEZY_CHECKOUT_URL_PRO;
+  delete process.env.STRIPE_PAYMENT_LINK_PRO;
   process.env.APP_URL = 'https://misprice.example.com/';
   assert.equal(subscriptionLink(), 'https://misprice.example.com/#precios');
 
-  process.env.LEMONSQUEEZY_CHECKOUT_URL_PRO = 'https://tienda.lemonsqueezy.com/checkout/pro';
-  assert.equal(subscriptionLink(), 'https://tienda.lemonsqueezy.com/checkout/pro');
+  process.env.STRIPE_PAYMENT_LINK_PRO = 'https://buy.stripe.com/test_pro';
+  assert.equal(subscriptionLink(), 'https://buy.stripe.com/test_pro');
 
   const reply = buildStartReply(subscriptionLink(), STATS);
   assert.match(reply, /Suscríbete aquí/);
-  assert.match(reply, /https:\/\/tienda\.lemonsqueezy\.com\/checkout\/pro/);
+  assert.match(reply, /https:\/\/buy\.stripe\.com\/test_pro/);
   assert.match(reply, /Planes: Gratis \(2 alertas\/día\), Pro \(25\/día\) y Negocio \(100\/día\)/);
   assert.match(reply, /Contador público de aciertos/);
 
-  if (previousCheckout === undefined) delete process.env.LEMONSQUEEZY_CHECKOUT_URL_PRO;
-  else process.env.LEMONSQUEEZY_CHECKOUT_URL_PRO = previousCheckout;
+  if (previousCheckout === undefined) delete process.env.STRIPE_PAYMENT_LINK_PRO;
+  else process.env.STRIPE_PAYMENT_LINK_PRO = previousCheckout;
   if (previousApp === undefined) delete process.env.APP_URL;
   else process.env.APP_URL = previousApp;
 });

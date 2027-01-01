@@ -69,7 +69,7 @@ Proyecto `mispricing-hunter` (equipo `xander-acba`). Configuradas con `vercel en
 | `TELEGRAM_CHAT_ID` | Chat de destino del bot y del digest (no hay `TELEGRAM_CHANNEL_ID`). Valor oculto; también en `.env.local` (ignorado). |
 | `TELEGRAM_WEBHOOK_SECRET` | 16 bytes hex (`openssl rand -hex 16`). Se envía como `secret_token` en `setWebhook` y se exige en el header `X-Telegram-Bot-Api-Secret-Token` de `POST /api/telegram/webhook`. Valor oculto; también en `.env.local` (ignorado). |
 
-Faltan (opcionales hasta tener credenciales): `TELEGRAM_CHANNEL_ID`, `DASHBOARD_USER`, `DASHBOARD_PASSWORD`, `LEMONSQUEEZY_*`.
+Faltan (opcionales hasta tener credenciales): `TELEGRAM_CHANNEL_ID`, `DASHBOARD_USER`, `DASHBOARD_PASSWORD`, `STRIPE_WEBHOOK_SECRET`, `STRIPE_PAYMENT_LINK_PRO`, `STRIPE_PAYMENT_LINK_BUSINESS`. (Lemon Squeezy ya no admite cuentas nuevas; se migró a Stripe el 2027-01-01.)
 
 Telegram (2027-01-01): webhook registrado en `https://mispricing-hunter.vercel.app/api/telegram/webhook` con `allowed_updates=["message"]`; `getWebhookInfo` confirma URL y `pending_update_count: 0`. El digest usa `TELEGRAM_CHANNEL_ID` si existe; si no, `TELEGRAM_CHAT_ID`.
 
@@ -88,4 +88,4 @@ La app acepta el cron con `Authorization: Bearer <CRON_SECRET>` (ver `app/api/cr
 
 ## Otros secretos de la app (no son de Actions)
 
-Las demás variables de la app (Supabase, Telegram, Lemon Squeezy, `DASHBOARD_PASSWORD`, etc.) se configuran en el panel del hosting (Vercel) o en `.env.local`. Están listadas en `.env.example` y en el README. No hace falta cargarlas en GitHub Actions.
+Las demás variables de la app (Supabase, Telegram, Stripe, `DASHBOARD_PASSWORD`, etc.) se configuran en el panel del hosting (Vercel) o en `.env.local`. Están listadas en `.env.example` y en el README. No hace falta cargarlas en GitHub Actions.
