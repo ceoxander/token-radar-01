@@ -1,0 +1,51 @@
+# Categorías (verticales) de Misprice Hunter.
+# Añadir una categoría nueva = editar este YAML y redesplegar; no se toca código.
+# Campos: id, name, enabled, keywords, models, price_range { min, max }, zones, z_threshold.
+# zones vacío = todas las zonas. z_threshold null = usar DEAL_Z_THRESHOLD global.
+
+categories:
+  - id: tech
+    name: Tecnología
+    enabled: true
+    keywords:
+      - iphone
+      - macbook
+      - ipad
+      - apple watch
+      - airpods
+      - playstation
+      - nintendo
+      - switch
+      - xbox
+      - steam deck
+      - rtx
+      - gtx
+      - galaxy
+      - pixel
+      - monitor
+      - laptop
+      - smartphone
+      - consola
+      - gpu
+      - tablet
+      - portatil
+      - audifonos
+    models:
+      - iphone
+      - macbook
+      - playstation
+      - rtx
+      - airpods
+      - switch oled
+      - galaxy
+      - ipad
+      - steam deck
+    price_range:
+      min: 20
+      max: 8000
+    zones:
+      - MX
+      - ES
+      - US
+      - GLOBAL
+    z_threshold: 3.0

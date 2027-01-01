@@ -2,6 +2,7 @@
 // puntúa con mediana + MAD por modelo/zona (z robusto), guarda y alerta.
 
 import { getConfig, telegramConfigured } from './config';
+import { zThresholdForCategory } from './categories';
 import { dedupeListings } from './dedupe';
 import { checkQuality } from './quality';
 import {
@@ -39,6 +40,14 @@ function isUsableRaw(raw: RawListing): boolean {
     Number.isFinite(raw.price) &&
     raw.price > 0
   );
+}
+
+function optsWithCategoryZ(
+  listing: Listing,
+  opts: ReturnType<typeof scoreOptionsFromConfig>,
+): ReturnType<typeof scoreOptionsFromConfig> {
+  const z = zThresholdForCategory(listing.category);
+  return z === null ? opts : { ...opts, dealZThreshold: z };
 }
 
 function parseRunLog(value: string | undefined): ScraperRunLog[] {
@@ -241,7 +250,7 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   const newListings: Listing[] = [];
   for (const listing of uniqueListings) {
     const stats = await getStats(listing.modelKey, listing.currency, listing.zone);
-    newListings.push(applyScore(listing, stats, opts));
+    newListings.push(applyScore(listing, stats, optsWithCategoryZ(listing, opts)));
   }
 
   const savedBySource = new Map<string, number>();
@@ -276,7 +285,7 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   const scoredActive: Listing[] = [];
   for (const listing of allowedActive) {
     const stats = await getStats(listing.modelKey, listing.currency, listing.zone);
-    scoredActive.push(applyScore(listing, stats, opts));
+    scoredActive.push(applyScore(listing, stats, optsWithCategoryZ(listing, opts)));
   }
   // Solo escribe las filas cuyo puntaje cambió o que son nuevas.
   const changed = scoredActive.filter((listing) => {

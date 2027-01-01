@@ -11,6 +11,7 @@ Este archivo lo escriben el pipeline (`src/scrapers/telemetry.ts`), el script de
 | 2 | Precisión mínima 0.5 medida por el script sobre datos guardados | ✅ | `npm run evaluate`: precisión 1.000, FP 0, cobertura 1.000 (15/15), 10 modelos, 50 muestras; z calibrado=3.0; 21/21 tests |
 | 3 | Alta local completa + webhook Lemon Squeezy 200/401 | ✅ (fallback demo) | Alta demo 201 con cookie de sesión y `/api/auth/me` 200; `/panel` 200 con cookie / 307 sin ella; webhook HMAC: 401 sin firma y con firma inválida, 200 con firma válida activando plan Pro. Supabase Auth, migración 0003 y pago real pendientes por B-001 |
 | 4 | Post real al canal de prueba con las 3 alertas top del día | ⚠️ Degradado (B-001/B-005) | Verificado por HTTP contra receptor local de Telegram (`TELEGRAM_API_BASE`): `/api/cron/digest` 200 envía 3 gangas top a `@misprice_test` y 401 sin `CRON_SECRET`; `/api/telegram/webhook` responde `/start` con enlace de suscripción y contador (401 con secreto inválido). Sin token real no se envió a Telegram |
+| 5 | Añadir categoría nueva sin tocar código | ✅ | `tests/categories.test.ts`: YAML temporal con `camaras` (keywords leica/sony a7/canon eos, rango 100-6000, zonas ES/MX/GLOBAL, z 2.5) clasifica "Leica Q2" como `camaras`; `tech` resuelve iPhone; semilla migrada a `tech`; 38/38 tests; `npm run evaluate` precisión 1.000 |
 
 ## Ejecuciones de scraping
 
@@ -31,6 +32,7 @@ Este archivo lo escriben el pipeline (`src/scrapers/telemetry.ts`), el script de
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | 2027-01-01T06:34:41.120Z | demo | 10 | 2 | 1.000 | 0 | 0.000 | 1.000 | 15 | 15 | 15 | recomendado z=3; muestras=50; sinStats=0; filtrados=0 |
 | 2027-01-01T06:35:12.439Z | demo | 10 | 3 | 1.000 | 0 | 0.000 | 1.000 | 15 | 15 | 15 | recomendado z=3; muestras=50; sinStats=0; filtrados=0 |
+| 2027-01-01T06:52:57.407Z | demo | 10 | 3 | 1.000 | 0 | 0.000 | 1.000 | 15 | 15 | 15 | recomendado z=3; muestras=50; sinStats=0; filtrados=0 |
 
 ## Intentos de despliegue
 

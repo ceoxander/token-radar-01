@@ -178,11 +178,11 @@ export function resolveCategory(input: { title: string; modelKey: string; price:
 ```
 
 ### Estado
-- [ ] Plan escrito
-- [ ] Build
-- [ ] Gate
-- [ ] Auditoría
-- [ ] Commit
+- [x] Plan escrito
+- [x] Build (`npm run build` OK; 38/38 tests)
+- [x] Gate (categoría nueva `camaras` añadida solo en YAML temporal con `CATEGORIES_FILE`: `resolveCategory` la elige para "Leica Q2" con z=2.5 y `tech` sigue para iPhone; datos semilla migrados a `tech`; `npm run evaluate` sigue con precisión 1.000)
+- [x] Auditoría (revisados parseo tolerante, prioridad de zona/rango, prioridad del YAML sobre la categoría del adaptador, `z_threshold` aplicado en pipeline y seed, migración 0004 y trazado de `config/**`; corregido bug de `GLOBAL` como comodín de zona)
+- [x] Commit
 
 ---
 

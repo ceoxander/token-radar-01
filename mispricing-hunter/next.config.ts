@@ -6,6 +6,10 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Fija la raíz del proyecto a esta carpeta aunque el repo padre tenga otro package-lock.
   outputFileTracingRoot: process.cwd(),
+  // Incluye el YAML de verticales en el trazado de archivos de las funciones de Vercel.
+  outputFileTracingIncludes: {
+    '/**': ['./config/**'],
+  },
 };
 
 export default nextConfig;

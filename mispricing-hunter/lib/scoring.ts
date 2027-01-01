@@ -3,6 +3,7 @@
 // con muestras suficientes, reputación aceptable y el anuncio pasa el filtro de calidad.
 
 import { getConfig, type AppConfig } from './config';
+import { resolveCategory } from './categories';
 import { buildModelKey, inferCategory } from './normalize';
 import { normalizeZone } from './zone';
 import type { Listing, ModelStat, PricePoint, RawListing, SourceId } from './types';
@@ -187,6 +188,8 @@ export function applyScore(listing: Listing, stats: ScoreStats | null, opts: Sco
 export function normalizeRawListing(raw: RawListing, now: Date, existing?: Listing | null): Listing {
   const observedAt = now.toISOString();
   const modelKey = buildModelKey(raw.title);
+  const zone = normalizeZone(raw.location);
+  const resolved = resolveCategory({ title: raw.title, modelKey, price: raw.price, zone });
   return {
     id: `${raw.source}:${raw.sourceId}`,
     source: raw.source,
@@ -194,8 +197,9 @@ export function normalizeRawListing(raw: RawListing, now: Date, existing?: Listi
     url: raw.url,
     title: raw.title.trim(),
     modelKey,
-    category: raw.category?.trim() || inferCategory(raw.title),
-    zone: normalizeZone(raw.location),
+    // La categoría del YAML (vertical) tiene prioridad; si no hay coincidencia, se usa la del adaptador o la heurística.
+    category: resolved?.id || raw.category?.trim() || inferCategory(raw.title),
+    zone,
     location: raw.location?.trim() || null,
     sellerName: raw.sellerName?.trim() || null,
     sellerReputation:

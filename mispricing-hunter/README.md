@@ -33,7 +33,7 @@ El botón **Escanear ahora** ejecuta el pipeline real: intenta las fuentes confi
 ```bash
 npm run typecheck
 npm run build
-npm test            # node:test + tsx (27 tests: parseo, fixtures, idempotencia, calibración, auth/planes/webhook)
+npm test            # node:test + tsx (38 tests: parseo, fixtures, idempotencia, calibración, auth/planes/webhook, distribución, categorías YAML)
 npm run evaluate    # precisión, falsos positivos y cobertura sobre los datos guardados
 ```
 
@@ -107,6 +107,7 @@ mispricing-hunter/
 │   ├── AuthForm.tsx
 │   ├── ModelBars.tsx
 │   └── PriceChart.tsx
+├── config/categories.yaml           # verticales por YAML: keywords, modelos, rango, zonas, z_threshold
 ├── src/scrapers/                    # Source { id, label, fetch, parse }: mercadolibre, wallapop, ebay, fbmarketplace + telemetría
 ├── tests/                           # node:test + fixtures HTML (MercadoLibre, eBay)
 ├── lib/
@@ -114,6 +115,7 @@ mispricing-hunter/
 │   ├── types.ts
 │   ├── normalize.ts                 # precios, títulos, modelo, categoría
 │   ├── zone.ts / quality.ts / dedupe.ts
+│   ├── categories.ts                # parseo/carga del YAML de verticales y resolución de categoría
 │   ├── scoring.ts                   # mediana, MAD, z robusto y ganga
 │   ├── auth.ts / session.ts         # sesión Supabase o demo, cookie HMAC, Basic Auth
 │   ├── plans.ts                     # planes y límite diario de alertas
@@ -131,6 +133,7 @@ mispricing-hunter/
 ├── supabase/migrations/0001_init.sql
 ├── supabase/migrations/0002_calibration.sql
 ├── supabase/migrations/0003_subscriptions.sql
+├── supabase/migrations/0004_categories.sql
 ├── vercel.json                      # cron horario
 ├── .env.example
 ├── GRAY.md
@@ -158,8 +161,9 @@ Copia `.env.example` a `.env.local` (local) o configúralas en Vercel.
 | `TELEGRAM_WEBHOOK_SECRET` | Recomendada en producción | Secreto del webhook de Telegram (`X-Telegram-Bot-Api-Secret-Token`); 401 si no coincide. |
 | `APP_URL` | Para `/start` | URL pública usada en el enlace de suscripción cuando no hay checkout configurado. |
 | `MEDIAN_WINDOW_DAYS` | No (`30`) | Ventana de la mediana. |
-| `DEAL_Z_THRESHOLD` | No (`3.0`) | Umbral de z-score robusto para marcar ganga. Calibrado con `npm run evaluate`. |
+| `DEAL_Z_THRESHOLD` | No (`3.0`) | Umbral de z-score robusto global para marcar ganga; una categoría del YAML puede sobrescribirlo con `z_threshold`. Calibrado con `npm run evaluate`. |
 | `DEAL_DISCOUNT_THRESHOLD` | No (`0.35`) | Descuento de referencia usado como etiqueta de verdad en la evaluación. |
+| `CATEGORIES_FILE` | No (`config/categories.yaml`) | Ruta alternativa del YAML de verticales. |
 | `SCRAPER_PROXY_URL` | No | Proxy HTTP opcional para las peticiones del scraper. |
 | `MIN_SELLER_REPUTATION` | No (`70`) | Reputación mínima del vendedor. |
 | `MIN_MODEL_OBSERVATIONS` | No (`3`) | Muestras mínimas del modelo. |
@@ -243,7 +247,29 @@ Formato de alerta: descuento, título, precio, mediana y muestras, margen estima
 2. Configura el webhook en Lemon Squeezy apuntando a `https://<tu-dominio>/api/webhooks/lemonsqueezy` con los eventos `order_created`, `subscription_created`, `subscription_updated`, `subscription_cancelled`, `subscription_resumed`, `subscription_expired` y `subscription_paused`.
 3. Copia el signing secret a `LEMONSQUEEZY_WEBHOOK_SECRET`. El endpoint verifica `X-Signature = hex(HMAC_SHA256(rawBody, secret))`; responde `200` con firma válida y `401` con firma inválida.
 4. El plan se asocia por el email del comprador (`attributes.user_email` o `meta.custom_data.email`); incluye `custom_data.plan` (`pro`/`business`) en el checkout si quieres forzar el plan.
-5. Ejecuta las migraciones `0001`, `0002` y `0003` en orden en Supabase SQL Editor.
+5. Ejecuta las migraciones `0001`, `0002`, `0003` y `0004` en orden en Supabase SQL Editor.
+
+### Categorías (verticales) por YAML
+
+Las categorías se definen en `config/categories.yaml`; no hay lógica por categoría en el código:
+
+```yaml
+categories:
+  - id: tech
+    name: Tecnología
+    enabled: true
+    keywords: [iphone, macbook, playstation, rtx]
+    models: [iphone, macbook]
+    price_range: { min: 20, max: 8000 }
+    zones: [MX, ES, US, GLOBAL]
+    z_threshold: 3.0
+```
+
+- `lib/categories.ts` parsea el YAML (`yaml`, gratuito), carga el archivo activo y resuelve la categoría de cada anuncio por palabras clave/modelo, rango de precio y zona (las palabras clave vacías actúan como comodín).
+- El scoring usa `z_threshold` de la categoría si existe; si es `null`, usa `DEAL_Z_THRESHOLD`.
+- Para añadir una vertical nueva: agrega un bloque en `config/categories.yaml` y redespliega. No hace falta tocar código (test `gate F5` en `tests/categories.test.ts`).
+- `next.config.ts` incluye `./config/**` en `outputFileTracingIncludes` para que el YAML viaje en las funciones de Vercel.
+- La migración `0004_categories.sql` mueve los datos existentes a la primera categoría (`tech`).
 
 ### Distribución en Telegram
 

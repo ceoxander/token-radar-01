@@ -1,6 +1,7 @@
 // Datos semilla deterministas para el modo demo (sin Supabase ni credenciales).
 // Genera 30 días de historial de precios por modelo y zona, y anuncios actuales con gangas.
 
+import { resolveCategory, zThresholdForCategory } from './categories';
 import { getConfig } from './config';
 import { slugifyQuery } from './normalize';
 import { applyScore, medianAndMadForModel, round2, scoreOptionsFromConfig } from './scoring';
@@ -206,6 +207,9 @@ export async function seedDemoData(store: Store): Promise<void> {
         };
       }
 
+      const resolvedCategory =
+        resolveCategory({ title: raw.title, modelKey: model.modelKey, price: raw.price, zone })?.id ??
+        model.category;
       const base: Listing = {
         id: `${raw.source}:${raw.sourceId}`,
         source: raw.source,
@@ -213,7 +217,7 @@ export async function seedDemoData(store: Store): Promise<void> {
         url: raw.url,
         title: raw.title,
         modelKey: model.modelKey,
-        category: model.category,
+        category: resolvedCategory,
         zone,
         location: raw.location ?? null,
         sellerName: raw.sellerName ?? null,
@@ -241,7 +245,8 @@ export async function seedDemoData(store: Store): Promise<void> {
 
       const modelHistory = history.filter((point) => point.modelKey === model.modelKey);
       const stats = medianAndMadForModel(modelHistory, model.modelKey, 'USD', zone, sinceIso);
-      listings.push(applyScore(base, stats, opts));
+      const categoryZ = zThresholdForCategory(base.category);
+      listings.push(applyScore(base, stats, categoryZ === null ? opts : { ...opts, dealZThreshold: categoryZ }));
     }
   });
 
