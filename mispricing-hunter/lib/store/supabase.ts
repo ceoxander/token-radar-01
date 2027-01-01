@@ -42,6 +42,7 @@ function listingFromRow(row: Row): Listing {
     title: String(row.title),
     modelKey: String(row.model_key),
     category: String(row.category ?? 'otros'),
+    zone: String(row.zone ?? 'GLOBAL'),
     location: toText(row.location),
     sellerName: toText(row.seller_name),
     sellerReputation: toNullableNumber(row.seller_reputation),
@@ -54,7 +55,9 @@ function listingFromRow(row: Row): Listing {
     firstSeenAt: String(row.first_seen_at),
     lastSeenAt: String(row.last_seen_at),
     median: toNullableNumber(row.median),
+    mad: toNullableNumber(row.mad),
     sampleSize: toNullableNumber(row.sample_size) ?? 0,
+    robustZ: toNullableNumber(row.robust_z),
     discountPct: toNullableNumber(row.discount_pct),
     grossMargin: toNullableNumber(row.gross_margin),
     estimatedMargin: toNullableNumber(row.estimated_margin),
@@ -74,6 +77,7 @@ function listingToRow(listing: Listing): Row {
     title: listing.title,
     model_key: listing.modelKey,
     category: listing.category,
+    zone: listing.zone,
     location: listing.location,
     seller_name: listing.sellerName,
     seller_reputation: listing.sellerReputation,
@@ -86,7 +90,9 @@ function listingToRow(listing: Listing): Row {
     first_seen_at: listing.firstSeenAt,
     last_seen_at: listing.lastSeenAt,
     median: listing.median,
+    mad: listing.mad,
     sample_size: listing.sampleSize,
+    robust_z: listing.robustZ,
     discount_pct: listing.discountPct,
     gross_margin: listing.grossMargin,
     estimated_margin: listing.estimatedMargin,
@@ -126,6 +132,7 @@ function pricePointFromRow(row: Row): PricePoint {
     listingId: String(row.listing_id),
     modelKey: String(row.model_key),
     source: String(row.source) as PricePoint['source'],
+    zone: String(row.zone ?? 'GLOBAL'),
     price: toNumber(row.price),
     currency: String(row.currency),
     observedAt: String(row.observed_at),
@@ -209,6 +216,7 @@ export class SupabaseStore implements Store {
       listing_id: point.listingId,
       model_key: point.modelKey,
       source: point.source,
+      zone: point.zone,
       price: point.price,
       currency: point.currency,
       observed_at: point.observedAt,
@@ -223,12 +231,19 @@ export class SupabaseStore implements Store {
     }
   }
 
-  async getModelPricePoints(modelKey: string, currency: string, sinceIso: string): Promise<PricePoint[]> {
-    const { data, error } = await this.client
+  async getModelPricePoints(
+    modelKey: string,
+    currency: string,
+    sinceIso: string,
+    zone?: string,
+  ): Promise<PricePoint[]> {
+    let builder = this.client
       .from('price_points')
-      .select('listing_id,model_key,source,price,currency,observed_at')
+      .select('listing_id,model_key,source,zone,price,currency,observed_at')
       .eq('model_key', modelKey)
-      .eq('currency', currency)
+      .eq('currency', currency);
+    if (zone) builder = builder.eq('zone', zone);
+    const { data, error } = await builder
       .gte('observed_at', sinceIso)
       .order('observed_at', { ascending: true })
       .limit(5000);
@@ -239,7 +254,7 @@ export class SupabaseStore implements Store {
   async getRecentPricePoints(sinceIso: string): Promise<PricePoint[]> {
     const { data, error } = await this.client
       .from('price_points')
-      .select('listing_id,model_key,source,price,currency,observed_at')
+      .select('listing_id,model_key,source,zone,price,currency,observed_at')
       .gte('observed_at', sinceIso)
       .order('observed_at', { ascending: true })
       .limit(20000);

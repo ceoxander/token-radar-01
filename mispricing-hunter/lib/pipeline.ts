@@ -1,14 +1,17 @@
-// Pipeline de escaneo: recolecta anuncios, normaliza, puntúa, guarda y alerta.
-// Cada fuente se ejecuta a través de Source { fetch, parse } y deja estado + telemetría.
+// Pipeline de escaneo: recolecta anuncios, filtra calidad, deduplica, normaliza,
+// puntúa con mediana + MAD por modelo/zona (z robusto), guarda y alerta.
 
 import { getConfig, telegramConfigured } from './config';
+import { dedupeListings } from './dedupe';
+import { checkQuality } from './quality';
 import {
   applyScore,
-  medianForModel,
+  medianAndMadForModel,
   normalizeRawListing,
   round2,
   scoreOptionsFromConfig,
   SOURCE_LABELS,
+  type ModelStatsResult,
 } from './scoring';
 import { getSources } from '../src/scrapers';
 import { appendTelemetryRows, buildRow, SCRAPER_TABLE_HEADER } from '../src/scrapers/telemetry';
@@ -16,7 +19,6 @@ import { getStore } from './store';
 import { formatDealAlert, sendTelegramMessage } from './telegram';
 import type {
   Listing,
-  ModelPriceResult,
   PricePoint,
   RawListing,
   ScanSummary,
@@ -81,19 +83,18 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   // ---------------------------------------------------------------------
   if (store.mode === 'demo') {
     const seeded = await store.getListings({ limit: 1000, includeBought: true });
-    const demoCount = seeded.length;
     sourceSummaries.push({
       source: 'demo',
       ok: true,
       via: 'seed',
-      fetched: demoCount,
+      fetched: seeded.length,
       saved: 0,
-      message: `Datos semilla deterministas (${demoCount} anuncios)`,
+      message: `Datos semilla deterministas (${seeded.length} anuncios)`,
     });
     const demoStatus: SourceStatus = {
       source: 'demo',
       status: 'ok',
-      items: demoCount,
+      items: seeded.length,
       latencyMs: 0,
       at: nowIso,
       via: 'seed',
@@ -107,7 +108,6 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
 
   for (const source of sources) {
     let fetched = 0;
-    let ok = false;
     let via: string | undefined;
     let blocked = false;
     const messages: string[] = [];
@@ -139,7 +139,6 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
       const items = usable.length;
 
       if (items > 0) {
-        ok = true;
         via = payload.via;
         fetched += items;
         fetchedRaw.push(...usable);
@@ -190,36 +189,58 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   }
 
   // ---------------------------------------------------------------------
-  // 2. Normalizar los anuncios nuevos y puntuarlos con la mediana previa.
+  // 2. Normalizar, filtrar calidad y deduplicar los anuncios nuevos.
   // ---------------------------------------------------------------------
   const before = await store.getListings({ limit: 2000, includeBought: true });
   const beforeById = new Map(before.map((listing) => [listing.id, listing]));
 
   const dedupedRaw = new Map<string, RawListing>();
+  let qualitySkipped = 0;
   for (const raw of fetchedRaw) {
+    const quality = checkQuality(raw.title);
+    if (!quality.allowed) {
+      qualitySkipped += 1;
+      continue;
+    }
     const id = `${raw.source}:${raw.sourceId}`;
     const current = dedupedRaw.get(id);
     if (!current || raw.price < current.price) dedupedRaw.set(id, raw);
   }
 
-  const medianCache = new Map<string, ModelPriceResult | null>();
-  const getMedian = async (modelKey: string, currency: string): Promise<ModelPriceResult | null> => {
-    const key = `${modelKey}|${currency}`;
-    if (medianCache.has(key)) return medianCache.get(key) ?? null;
-    const points = await store.getModelPricePoints(modelKey, currency, sinceIso);
-    const result = medianForModel(points, modelKey, currency, sinceIso);
-    medianCache.set(key, result);
+  const normalizedCandidates: Listing[] = [];
+  for (const raw of dedupedRaw.values()) {
+    const id = `${raw.source}:${raw.sourceId}`;
+    normalizedCandidates.push(normalizeRawListing(raw, now, beforeById.get(id) ?? null));
+  }
+
+  // Dedupe por id externo (ya resuelto en el mapa) y por similitud de título + precio.
+  const { kept: uniqueListings, duplicates } = dedupeListings(normalizedCandidates, before);
+  await store.setMeta(
+    'lastQualityFilter',
+    JSON.stringify({
+      at: nowIso,
+      qualitySkipped,
+      duplicatesSkipped: duplicates.length,
+    }),
+  );
+
+  // ---------------------------------------------------------------------
+  // 3. Puntuar anuncios nuevos con mediana + MAD de su modelo, moneda y zona.
+  // ---------------------------------------------------------------------
+  const statsCache = new Map<string, ModelStatsResult | null>();
+  const getStats = async (modelKey: string, currency: string, zone: string): Promise<ModelStatsResult | null> => {
+    const key = `${modelKey}|${currency}|${zone}`;
+    if (statsCache.has(key)) return statsCache.get(key) ?? null;
+    const points = await store.getModelPricePoints(modelKey, currency, sinceIso, zone);
+    const result = medianAndMadForModel(points, modelKey, currency, zone, sinceIso);
+    statsCache.set(key, result);
     return result;
   };
 
   const newListings: Listing[] = [];
-  for (const raw of dedupedRaw.values()) {
-    const id = `${raw.source}:${raw.sourceId}`;
-    const normalized = normalizeRawListing(raw, now, beforeById.get(id) ?? null);
-    const medianResult = await getMedian(normalized.modelKey, normalized.currency);
-    newListings.push(
-      applyScore(normalized, medianResult?.median ?? null, medianResult?.sampleSize ?? 0, opts),
-    );
+  for (const listing of uniqueListings) {
+    const stats = await getStats(listing.modelKey, listing.currency, listing.zone);
+    newListings.push(applyScore(listing, stats, opts));
   }
 
   const savedBySource = new Map<string, number>();
@@ -234,16 +255,27 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   }
 
   // ---------------------------------------------------------------------
-  // 3. Re-puntuar todos los anuncios activos (incluye seed demo y escaneos previos).
+  // 4. Re-puntuar todos los activos (incluye seed demo y escaneos previos).
   // ---------------------------------------------------------------------
   const afterUpsert = await store.getListings({ limit: 2000, includeBought: true });
   const active = afterUpsert.filter((listing) => listing.status === 'active');
-  const scoredActive: Listing[] = [];
+  const allowedActive: Listing[] = [];
+  const discarded: Listing[] = [];
   for (const listing of active) {
-    const medianResult = await getMedian(listing.modelKey, listing.currency);
-    scoredActive.push(
-      applyScore(listing, medianResult?.median ?? null, medianResult?.sampleSize ?? 0, opts),
-    );
+    if (!checkQuality(listing.title).allowed) {
+      discarded.push({ ...listing, isDeal: false, status: 'discarded' });
+    } else {
+      allowedActive.push(listing);
+    }
+  }
+  if (discarded.length > 0) {
+    await store.upsertListings(discarded);
+  }
+
+  const scoredActive: Listing[] = [];
+  for (const listing of allowedActive) {
+    const stats = await getStats(listing.modelKey, listing.currency, listing.zone);
+    scoredActive.push(applyScore(listing, stats, opts));
   }
   // Solo escribe las filas cuyo puntaje cambió o que son nuevas.
   const changed = scoredActive.filter((listing) => {
@@ -252,6 +284,8 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
     return (
       previous.isDeal !== listing.isDeal ||
       previous.median !== listing.median ||
+      previous.mad !== listing.mad ||
+      previous.robustZ !== listing.robustZ ||
       previous.discountPct !== listing.discountPct ||
       previous.estimatedMargin !== listing.estimatedMargin ||
       previous.sellerReputation !== listing.sellerReputation ||
@@ -265,12 +299,13 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   }
 
   // ---------------------------------------------------------------------
-  // 4. Guardar un punto de precio por anuncio y día (el almacén deduplica).
+  // 5. Guardar un punto de precio por anuncio y día (el almacén deduplica).
   // ---------------------------------------------------------------------
   const pricePoints: PricePoint[] = scoredActive.map((listing) => ({
     listingId: listing.id,
     modelKey: listing.modelKey,
     source: listing.source,
+    zone: listing.zone,
     price: listing.price,
     currency: listing.currency,
     observedAt: nowIso,
@@ -278,11 +313,14 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   await store.addPricePoints(pricePoints);
 
   // ---------------------------------------------------------------------
-  // 5. Alertas de Telegram para gangas nuevas (una vez por anuncio).
+  // 6. Alertas de Telegram para gangas nuevas (una vez por anuncio).
   // ---------------------------------------------------------------------
   const freshDeals = scoredActive
     .filter((listing) => listing.isDeal && !listing.alertedAt)
-    .sort((a, b) => (b.discountPct ?? 0) - (a.discountPct ?? 0));
+    .sort(
+      (a, b) =>
+        (b.robustZ ?? 0) - (a.robustZ ?? 0) || (b.discountPct ?? 0) - (a.discountPct ?? 0),
+    );
 
   let sent = 0;
   let failed = 0;
@@ -307,7 +345,7 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   }
 
   // ---------------------------------------------------------------------
-  // 6. Telemetría: filas en TELEMETRY.md + últimas ejecuciones en app_meta.
+  // 7. Telemetría: filas en TELEMETRY.md + últimas ejecuciones en app_meta.
   // ---------------------------------------------------------------------
   const storedRuns = parseRunLog(priorMeta.scraperRuns);
   const recentRuns = [...storedRuns, ...allRuns].slice(-MAX_RUNS_STORED);

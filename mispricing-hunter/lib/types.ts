@@ -32,6 +32,8 @@ export interface Listing {
   title: string;
   modelKey: string;
   category: string;
+  /** Código de país/zona normalizado (MX, ES, US… o GLOBAL). */
+  zone: string;
   location: string | null;
   sellerName: string | null;
   sellerReputation: number | null;
@@ -44,7 +46,11 @@ export interface Listing {
   firstSeenAt: string;
   lastSeenAt: string;
   median: number | null;
+  /** MAD (desviación absoluta mediana) del modelo y zona; base del z-score robusto. */
+  mad: number | null;
   sampleSize: number;
+  /** Z-score robusto: positivo = precio por debajo de la mediana. */
+  robustZ: number | null;
   /** Descuento frente a la mediana (0.35 = 35% por debajo). */
   discountPct: number | null;
   /** Mediana menos precio, sin comisiones. */
@@ -61,6 +67,7 @@ export interface PricePoint {
   listingId: string;
   modelKey: string;
   source: SourceId;
+  zone: string;
   price: number;
   currency: string;
   observedAt: string;
@@ -128,7 +135,7 @@ export interface Store {
   setListingStatus(id: string, status: ListingStatus): Promise<void>;
   markAlerted(ids: string[], at: string): Promise<void>;
   addPricePoints(points: PricePoint[]): Promise<void>;
-  getModelPricePoints(modelKey: string, currency: string, sinceIso: string): Promise<PricePoint[]>;
+  getModelPricePoints(modelKey: string, currency: string, sinceIso: string, zone?: string): Promise<PricePoint[]>;
   getRecentPricePoints(sinceIso: string): Promise<PricePoint[]>;
   getCachedResponse(key: string): Promise<string | null>;
   setCachedResponse(key: string, body: string, ttlSeconds: number): Promise<void>;
@@ -205,6 +212,7 @@ export interface DashboardData {
   config: {
     resaleFeePct: number;
     dealDiscountThreshold: number;
+    dealZThreshold: number;
     minSellerReputation: number;
     medianWindowDays: number;
     defaultCurrency: string;

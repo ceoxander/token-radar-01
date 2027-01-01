@@ -1,6 +1,6 @@
 # Misprice Hunter
 
-Detector de anuncios por debajo del precio de mercado. Recolecta listados públicos de MercadoLibre, Wallapop y eBay (y Facebook Marketplace de forma opcional), normaliza precio, modelo, categoría, ubicación y reputación del vendedor, y avisa por Telegram cuando un anuncio está **35%+ por debajo de la mediana de su modelo en los últimos 30 días** y el vendedor tiene reputación aceptable.
+Detector de anuncios por debajo del precio de mercado. Recolecta listados públicos de MercadoLibre, Wallapop y eBay (y Facebook Marketplace de forma opcional), normaliza precio, modelo, categoría, zona, ubicación y reputación del vendedor, y avisa por Telegram cuando un anuncio está **muy por debajo de la mediana de su modelo y zona (z-score robusto ≥ 3 por defecto) en los últimos 30 días** y el vendedor tiene reputación aceptable.
 
 Incluye un panel privado con tabla ordenable, filtros, histórico de precios por modelo, gráfico por modelo, botón **Comprar** y registro de **P&L** para medir el acierto real.
 
@@ -21,7 +21,7 @@ npm run dev
 
 Abre <http://localhost:3000>. Sin credenciales de Supabase la app arranca en **modo demo**:
 
-- Carga datos semilla deterministas en memoria: 10 modelos, 30 días de historial de precios, ~50 anuncios, ~14 gangas y varios anuncios "cebo" con reputación baja que no se marcan como ganga.
+- Carga datos semilla deterministas en memoria: 10 modelos (≥5 exigidos), 30 días de historial de precios por modelo y zona (MX/ES/US), ~50 anuncios, ~15 gangas y varios anuncios "cebo" con reputación baja que no se marcan como ganga.
 - Los datos demo están en **USD** y son sintéticos; los enlaces llevan a la búsqueda real del modelo en cada marketplace.
 - Las compras y el P&L viven en memoria: se pierden al reiniciar el servidor.
 - No se envían alertas de Telegram con datos sintéticos.
@@ -33,7 +33,21 @@ El botón **Escanear ahora** ejecuta el pipeline real: intenta las fuentes confi
 ```bash
 npm run typecheck
 npm run build
+npm test            # node:test + tsx (21 tests: parseo, fixtures, idempotencia, calibración)
+npm run evaluate    # precisión, falsos positivos y cobertura sobre los datos guardados
 ```
+
+`npm run evaluate` lee el almacén activo (Supabase si hay credenciales; datos semilla en modo demo), barre umbrales de z, imprime precisión / falsos positivos / cobertura y añade una fila a `TELEMETRY.md`. Sale con código 1 si la precisión del umbral por defecto baja de 0.5.
+
+Resultado con los datos semilla del 2027-01-01 (10 modelos, 50 anuncios, 15 gangas verdaderas):
+
+| z | Marcados | TP | FP | Precisión | Tasa FP | Cobertura |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1.00 | 16 | 15 | 1 | 0.938 | 0.029 | 1.000 |
+| 2.00 | 15 | 15 | 0 | 1.000 | 0.000 | 1.000 |
+| **3.00** | 15 | 15 | 0 | **1.000** | 0.000 | **1.000** |
+
+La etiqueta de verdad de la evaluación es la regla anterior: descuento ≥ 35% frente a la mediana del modelo/zona y vendedor con reputación aceptable.
 
 ---
 
@@ -45,16 +59,18 @@ npm run build
    - eBay: HTML de `www.ebay.<dominio>/sch/`; respaldo Browse API (`EBAY_ACCESS_TOKEN` o `EBAY_CLIENT_ID` + `EBAY_CLIENT_SECRET`).
    - FB Marketplace: **desactivado por defecto** (`ENABLE_FB_MARKETPLACE=false`). Requiere sesión y su ToS prohíbe el scraping.
    - `demo`: solo existe en modo demo; es el seed local.
-2. **Normaliza** (`lib/normalize.ts`): precio a número (admite `$1.299,00`, `299 €`, `1,299.00 USD`), título sin frases de marketing, clave de modelo (primeras 5 palabras significativas: `"iPhone 13 128GB como nuevo"` → `iphone 13 128 gb`), categoría, ubicación y reputación 0-100.
-3. **Puntúa** (`lib/scoring.ts`): calcula la mediana del mismo `modelKey` + moneda en los últimos 30 días (`MEDIAN_WINDOW_DAYS`). Marca **ganga** si:
-   - `(mediana - precio) / mediana >= 0.35` (`DEAL_DISCOUNT_THRESHOLD`),
+2. **Normaliza** (`lib/normalize.ts`, `lib/zone.ts`): precio a número (admite `$1.299,00`, `299 €`, `1,299.00 USD`), título sin frases de marketing, clave de modelo (primeras 5 palabras significativas: `"iPhone 13 128GB como nuevo"` → `iphone 13 128 gb`), categoría, zona normalizada (`MX`, `ES`, `US`… o `GLOBAL`), ubicación y reputación 0-100.
+3. **Filtra y deduplica** (`lib/quality.ts`, `lib/dedupe.ts`): descarta accesorios (`funda`, `estuche`, `cargador`…), `"para partes"`, lotes y `"envío no incluido"`. Deduplica por id externo y por similitud de título (Jaccard ≥ 0.92) + precio (±2%) dentro de la misma fuente, modelo y zona.
+4. **Puntúa** (`lib/scoring.ts`): calcula mediana y **MAD** del mismo `modelKey` + moneda + zona en los últimos 30 días (`MEDIAN_WINDOW_DAYS`) y el **z-score robusto** `0.6745 × (mediana − precio) / escala` (escala = MAD o 5% de la mediana si MAD = 0). Marca **ganga** si:
+   - `z robusto >= DEAL_Z_THRESHOLD` (3.0 por defecto, calibrado con `npm run evaluate`),
    - hay al menos `3` muestras (`MIN_MODEL_OBSERVATIONS`),
-   - el vendedor tiene reputación `>= 70` (`MIN_SELLER_REPUTATION`).
-   - `margen estimado = mediana × (1 − comisión de reventa) − precio` (`RESALE_FEE_PCT=0.13` por defecto). El margen bruto también se guarda.
-4. **Alerta por Telegram** (`lib/telegram.ts`): enlace directo, precio, mediana, margen estimado, fuente, vendedor y ubicación. Cada anuncio se alerta una vez (`alerted_at`); máximo 10 alertas por escaneo.
-5. **Panel privado** (`components/Dashboard.tsx`): KPIs, tabla ordenable por columna, filtros (texto, fuente, categoría, solo gangas), clic en un título o barra para ver el histórico del modelo, gráfico SVG de precio medio diario con línea de mediana.
-6. **Comprar y P&L**: el botón *Comprar* registra la compra (precio, costos extra, notas) y marca el anuncio como comprado. En *Compras y P&L* se marca como vendida indicando el precio de venta; la ganancia realizada descuenta la comisión de reventa y calcula el ROI.
-7. **Robustez** (`lib/http.ts`, `lib/rateLimit.ts`, `lib/robots.ts`):
+   - el vendedor tiene reputación `>= 70` (`MIN_SELLER_REPUTATION`),
+   - el anuncio pasó el filtro de calidad.
+   - `margen estimado = mediana × (1 − comisión de reventa) − precio` (`RESALE_FEE_PCT=0.13` por defecto). El margen bruto también se guarda. `discountPct` y `robustZ` quedan en el anuncio para el panel.
+5. **Alerta por Telegram** (`lib/telegram.ts`): enlace directo, precio, mediana, margen estimado, fuente, vendedor y ubicación. Cada anuncio se alerta una vez (`alerted_at`); máximo 10 alertas por escaneo.
+6. **Panel privado** (`components/Dashboard.tsx`): KPIs, tabla ordenable por columna, filtros (texto, fuente, categoría, solo gangas), clic en un título o barra para ver el histórico del modelo, gráfico SVG de precio medio diario con línea de mediana.
+7. **Comprar y P&L**: el botón *Comprar* registra la compra (precio, costos extra, notas) y marca el anuncio como comprado. En *Compras y P&L* se marca como vendida indicando el precio de venta; la ganancia realizada descuenta la comisión de reventa y calcula el ROI.
+8. **Robustez** (`lib/http.ts`, `lib/rateLimit.ts`, `lib/robots.ts`, `src/scrapers/`):
    - reintentos con backoff exponencial + jitter (500 ms, 1 s, 2 s…), respeta `Retry-After` en 429;
    - rotación de 6 user-agents de navegador real;
    - caché de 10 minutos en memoria y en Supabase (`scrape_cache`);
@@ -62,7 +78,7 @@ npm run build
    - si una fuente bloquea (401/403/451/verificación), se cortan las búsquedas restantes de esa fuente en ese escaneo;
    - comprobación opcional de `robots.txt` con `RESPECT_ROBOTS=true`;
    - no se evaden logins, CAPTCHAs ni verificaciones.
-8. **Persistencia** (`lib/store/`): Supabase si hay credenciales; si no, memoria (demo). La migración SQL deja RLS activado sin políticas públicas: solo la service role key del servidor accede.
+9. **Persistencia y telemetría** (`lib/store/`, `src/scrapers/telemetry.ts`): Supabase si hay credenciales; si no, memoria (demo). La migración SQL deja RLS activado sin políticas públicas: solo la service role key del servidor accede.
 
 ---
 
@@ -99,6 +115,7 @@ mispricing-hunter/
 │   ├── seed.ts                      # datos demo deterministas
 │   └── store/                       # memory.ts (demo) y supabase.ts (producción)
 ├── supabase/migrations/0001_init.sql
+├── supabase/migrations/0002_calibration.sql
 ├── middleware.ts                    # Basic Auth para el panel
 ├── vercel.json                      # cron horario
 ├── .env.example
@@ -120,7 +137,9 @@ Copia `.env.example` a `.env.local` (local) o configúralas en Vercel.
 | `CRON_SECRET` | Sí en producción | Vercel lo envía como `Authorization: Bearer <CRON_SECRET>` al cron. |
 | `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Para alertas | Token de @BotFather y chat o canal destino (el bot debe estar dentro). |
 | `MEDIAN_WINDOW_DAYS` | No (`30`) | Ventana de la mediana. |
-| `DEAL_DISCOUNT_THRESHOLD` | No (`0.35`) | Descuento mínimo para ganga. |
+| `DEAL_Z_THRESHOLD` | No (`3.0`) | Umbral de z-score robusto para marcar ganga. Calibrado con `npm run evaluate`. |
+| `DEAL_DISCOUNT_THRESHOLD` | No (`0.35`) | Descuento de referencia usado como etiqueta de verdad en la evaluación. |
+| `SCRAPER_PROXY_URL` | No | Proxy HTTP opcional para las peticiones del scraper. |
 | `MIN_SELLER_REPUTATION` | No (`70`) | Reputación mínima del vendedor. |
 | `MIN_MODEL_OBSERVATIONS` | No (`3`) | Muestras mínimas del modelo. |
 | `RESALE_FEE_PCT` | No (`0.13`) | Comisión estimada al revender. |
@@ -143,7 +162,7 @@ Copia `.env.example` a `.env.local` (local) o configúralas en Vercel.
 ## Activar Supabase (producción)
 
 1. Crea un proyecto gratuito en <https://supabase.com>.
-2. Abre **SQL Editor** y ejecuta el contenido de `supabase/migrations/0001_init.sql` (también sirve `supabase db push` si usas la CLI).
+2. Abre **SQL Editor** y ejecuta en orden `supabase/migrations/0001_init.sql` y `supabase/migrations/0002_calibration.sql` (también sirve `supabase db push` si usas la CLI).
 3. En **Project Settings → API** copia `Project URL` y `service_role` key.
 4. Añade a `.env.local` o a Vercel:
    ```bash

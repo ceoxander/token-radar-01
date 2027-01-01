@@ -429,7 +429,7 @@ export default function Dashboard({ initialData }: { initialData: DashboardData 
           <KpiCard
             label="Descuento medio"
             value={summary.avgDealDiscount !== null ? `-${Math.round(summary.avgDealDiscount * 100)}%` : '—'}
-            hint={`umbral ${Math.round(data.config.dealDiscountThreshold * 100)}% · rep ≥ ${Math.round(data.config.minSellerReputation)}`}
+            hint={`z robusto ≥ ${data.config.dealZThreshold} · rep ≥ ${Math.round(data.config.minSellerReputation)}`}
           />
           <KpiCard
             label="Margen potencial"
@@ -608,6 +608,9 @@ export default function Dashboard({ initialData }: { initialData: DashboardData 
                         }`}
                       >
                         {discount !== null ? `-${Math.max(0, discount)}%` : '—'}
+                        {listing.robustZ !== null && (
+                          <div className="text-[11px] font-normal text-slate-500">z {listing.robustZ.toFixed(1)}</div>
+                        )}
                       </td>
                       <td
                         className={`px-4 py-3 text-right tabular-nums sm:px-5 ${

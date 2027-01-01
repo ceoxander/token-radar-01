@@ -61,6 +61,7 @@ function fakeListing(price: number, reputation: number | null): Listing {
     title: 'iPhone 13 128GB como nuevo',
     modelKey: 'iphone 13 128 gb',
     category: 'smartphone',
+    zone: 'US',
     location: null,
     sellerName: 'vendedor',
     sellerReputation: reputation,
@@ -73,7 +74,9 @@ function fakeListing(price: number, reputation: number | null): Listing {
     firstSeenAt: now,
     lastSeenAt: now,
     median: null,
+    mad: null,
     sampleSize: 0,
+    robustZ: null,
     discountPct: null,
     grossMargin: null,
     estimatedMargin: null,
@@ -84,34 +87,42 @@ function fakeListing(price: number, reputation: number | null): Listing {
   };
 }
 
-test('applyScore marca ganga solo con descuento suficiente y reputación aceptable', () => {
+test('applyScore usa z-score robusto y reputación aceptable', () => {
   const opts = scoreOptionsFromConfig();
-  const good = applyScore(fakeListing(250, 90), 420, 10, opts);
+  const stats = { median: 420, mad: 10, sampleSize: 10 };
+
+  // 170 por debajo de la mediana con MAD 10: z ~ 16.9, ganga clara.
+  const good = applyScore(fakeListing(250, 90), stats, opts);
   assert.equal(good.isDeal, true);
+  assert.ok((good.robustZ ?? 0) > opts.dealZThreshold);
   assert.ok((good.discountPct ?? 0) > 0.35);
   assert.ok((good.estimatedMargin ?? 0) > 0);
 
-  const lowRep = applyScore(fakeListing(250, 40), 420, 10, opts);
-  assert.equal(lowRep.isDeal, false);
+  // 5.9% de descuento: z = 0.6745*25/10 = 1.69 < 2, no es ganga aunque el descuento sea visible.
+  const weak = applyScore(fakeListing(395, 90), stats, opts);
+  assert.equal(weak.isDeal, false);
+  assert.ok((weak.robustZ ?? 0) < opts.dealZThreshold);
 
-  const noRep = applyScore(fakeListing(250, null), 420, 10, opts);
-  assert.equal(noRep.isDeal, false);
+  // Mismo precio bajo pero reputación baja o ausente: no es ganga.
+  assert.equal(applyScore(fakeListing(250, 40), stats, opts).isDeal, false);
+  assert.equal(applyScore(fakeListing(250, null), stats, opts).isDeal, false);
 
-  const fewSamples = applyScore(fakeListing(250, 90), 420, 2, opts);
-  assert.equal(fewSamples.isDeal, false);
+  // Pocas muestras: sin mediana fiable.
+  assert.equal(applyScore(fakeListing(250, 90), { median: 420, mad: 10, sampleSize: 2 }, opts).isDeal, false);
 
-  const normalPrice = applyScore(fakeListing(410, 90), 420, 10, opts);
-  assert.equal(normalPrice.isDeal, false);
+  // Precio normal: no es ganga.
+  assert.equal(applyScore(fakeListing(410, 90), stats, opts).isDeal, false);
 });
 
 test('medianForModel filtra por modelo, moneda y ventana', () => {
   const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+  const now = new Date().toISOString();
   const points: PricePoint[] = [
-    { listingId: 'a', modelKey: 'iphone 13 128 gb', source: 'ebay', price: 400, currency: 'USD', observedAt: new Date().toISOString() },
-    { listingId: 'b', modelKey: 'iphone 13 128 gb', source: 'ebay', price: 420, currency: 'USD', observedAt: new Date().toISOString() },
-    { listingId: 'c', modelKey: 'iphone 13 128 gb', source: 'ebay', price: 440, currency: 'USD', observedAt: new Date().toISOString() },
-    { listingId: 'd', modelKey: 'iphone 13 128 gb', source: 'ebay', price: 999, currency: 'MXN', observedAt: new Date().toISOString() },
-    { listingId: 'e', modelKey: 'macbook air m1 256 gb', source: 'ebay', price: 10, currency: 'USD', observedAt: new Date().toISOString() },
+    { listingId: 'a', modelKey: 'iphone 13 128 gb', source: 'ebay', zone: 'US', price: 400, currency: 'USD', observedAt: now },
+    { listingId: 'b', modelKey: 'iphone 13 128 gb', source: 'ebay', zone: 'US', price: 420, currency: 'USD', observedAt: now },
+    { listingId: 'c', modelKey: 'iphone 13 128 gb', source: 'ebay', zone: 'US', price: 440, currency: 'USD', observedAt: now },
+    { listingId: 'd', modelKey: 'iphone 13 128 gb', source: 'ebay', zone: 'US', price: 999, currency: 'MXN', observedAt: now },
+    { listingId: 'e', modelKey: 'macbook air m1 256 gb', source: 'ebay', zone: 'US', price: 10, currency: 'USD', observedAt: now },
   ];
   const result = medianForModel(points, 'iphone 13 128 gb', 'USD', since);
   assert.equal(result?.median, 420);

@@ -93,11 +93,11 @@ export function robustZScore(median: number, mad: number, price: number): number
 ```
 
 ### Estado
-- [ ] Plan escrito
-- [ ] Build
-- [ ] Gate
-- [ ] Auditoría
-- [ ] Commit
+- [x] Plan escrito
+- [x] Build (`npm run build` OK)
+- [x] Gate (precisión 1.000 ≥ 0.5; FP 0; cobertura 1.000; 21/21 tests; `npm run evaluate` exit 0)
+- [x] Auditoría (revisados scoring, zone, quality, dedupe, seed, pipeline, stores, migración 0002, script y tests; dedupe solo dentro de misma fuente/modelo/zona y ±2% de precio)
+- [x] Commit
 
 ---
 

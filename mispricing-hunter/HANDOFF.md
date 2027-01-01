@@ -1,16 +1,17 @@
 # HANDOFF.md — estado exacto del trabajo
 
-Actualizado: 2027-01-01 (fase 1 completada).
+Actualizado: 2027-01-01 (fase 2 completada).
 
 ## Estado
-- Fase 0 completada: healthcheck, tests base, commit inicial.
-- Fase 1 completada: `src/scrapers/` con `Source { id, label, fetch, parse }`; 4 fuentes; fixtures ML/eBay; tests de layout roto; idempotencia; `degraded` por fuente en panel y `TELEMETRY.md`; proxy opcional (`SCRAPER_PROXY_URL` + undici).
-- Limitación de red: las fuentes en vivo están bloqueadas (ver `BLOCKERS.md` B-002); los fixtures se construyeron con la estructura DOM conocida.
+- Fases 0-2 completadas y commiteadas.
+- Fase 2: mediana + MAD por modelo/moneda/zona, z-score robusto (umbral por defecto 3.0 calibrado), dedupe por id externo + similitud de título/precio, filtros de calidad, migración 0002 y script `npm run evaluate`.
+- Calibración demo (2027-01-01): 10 modelos, 50 muestras, precisión 1.000, FP 0, cobertura 1.000, 15/15 gangas; z recomendado 3.0.
+- Limitación de red: fuentes en vivo bloqueadas (B-002); el modo demo usa datos semilla.
 
 ## Siguiente acción
-- Fase 2: zona + MAD + z-score robusto, dedupe por similitud de título, filtros de calidad, seed con zonas y script de evaluación con precisión ≥ 0.5.
+- Fase 3: landing pública en `/`, panel en `/panel`, auth Supabase con fallback demo, tabla de suscripciones y límites por plan, webhook Lemon Squeezy firmado (200/401), demo con 5 gangas.
 
-## Archivos tocados (fase 1)
-- `src/scrapers/{types,mercadolibre,ebay,wallapop,fbmarketplace,index,telemetry}.ts`
-- `tests/fixtures/{mercadolibre-search,ebay-search}.html`, `tests/scrapers.test.ts`
-- `lib/pipeline.ts`, `lib/dashboard.ts`, `lib/types.ts`, `lib/http.ts`, `lib/config.ts`, `lib/store/memory.ts`, `components/Dashboard.tsx`, `.env.example`
+## Archivos tocados (fase 2)
+- `lib/{zone,quality,dedupe,scoring,config,types,seed,pipeline,dashboard}.ts`
+- `lib/store/{memory,supabase}.ts`, `supabase/migrations/0002_calibration.sql`
+- `scripts/evaluate-calibration.ts`, `tests/{base,calibration,scrapers}.test.ts`, `components/Dashboard.tsx`, `.env.example`, `README.md`

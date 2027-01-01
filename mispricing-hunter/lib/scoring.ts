@@ -1,8 +1,11 @@
-// Motor de puntuación: mediana por modelo y marca de "ganga".
+// Motor de puntuación: mediana y MAD por modelo + moneda + zona, z-score robusto y "ganga".
+// Regla: ganga si el precio está por debajo de la mediana con z robusto >= umbral,
+// con muestras suficientes, reputación aceptable y el anuncio pasa el filtro de calidad.
 
 import { getConfig, type AppConfig } from './config';
-import type { Listing, ModelStat, PricePoint, RawListing, SourceId } from './types';
 import { buildModelKey, inferCategory } from './normalize';
+import { normalizeZone } from './zone';
+import type { Listing, ModelStat, PricePoint, RawListing, SourceId } from './types';
 
 /** Mediana de una lista de números. Devuelve null si la lista está vacía. */
 export function median(values: number[]): number | null {
@@ -17,15 +20,43 @@ export function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
+export function round4(value: number): number {
+  return Math.round(value * 10000) / 10000;
+}
+
+/** Estadísticos robustos: mediana, MAD y escala usada por el z-score. */
+export interface RobustStats {
+  median: number;
+  mad: number;
+  scale: number;
+  sampleSize: number;
+}
+
+export interface ModelStatsResult {
+  median: number;
+  mad: number;
+  sampleSize: number;
+}
+
 export interface ScoreOptions {
+  /** Umbral de z-score robusto para marcar ganga. */
+  dealZThreshold: number;
+  /** Descuento mínimo de referencia (usado como etiqueta de verdad en la evaluación). */
   dealDiscountThreshold: number;
   minSellerReputation: number;
   minModelObservations: number;
   resaleFeePct: number;
 }
 
+export interface ScoreStats {
+  median: number | null;
+  mad: number | null;
+  sampleSize: number;
+}
+
 export function scoreOptionsFromConfig(cfg: AppConfig = getConfig()): ScoreOptions {
   return {
+    dealZThreshold: cfg.dealZThreshold,
     dealDiscountThreshold: cfg.dealDiscountThreshold,
     minSellerReputation: cfg.minSellerReputation,
     minModelObservations: cfg.minModelObservations,
@@ -33,48 +64,97 @@ export function scoreOptionsFromConfig(cfg: AppConfig = getConfig()): ScoreOptio
   };
 }
 
-/** Calcula mediana y número de muestras para un modelo y moneda. */
+/** Mediana y MAD de una lista de precios. La escala es MAD o, si es 0, un 5% de la mediana. */
+export function robustStats(prices: number[]): RobustStats | null {
+  const clean = prices.filter((price) => Number.isFinite(price) && price > 0);
+  if (clean.length === 0) return null;
+  const med = median(clean) as number;
+  const deviations = clean.map((price) => Math.abs(price - med));
+  const mad = median(deviations) ?? 0;
+  const scale = mad > 0 ? mad : Math.max(med * 0.05, 1e-6);
+  return {
+    median: round2(med),
+    mad: round2(mad),
+    scale: round2(scale),
+    sampleSize: clean.length,
+  };
+}
+
+/**
+ * Z-score robusto: 0.6745 * (mediana - precio) / escala.
+ * Positivo = precio por debajo de la mediana. Usa 5% de la mediana como escala si MAD = 0.
+ */
+export function robustZScore(medianValue: number, mad: number, price: number): number {
+  if (!Number.isFinite(medianValue) || medianValue <= 0 || !Number.isFinite(price)) return 0;
+  const scale = Number.isFinite(mad) && mad > 0 ? mad : Math.max(medianValue * 0.05, 1e-6);
+  return round4((0.6745 * (medianValue - price)) / scale);
+}
+
+function filterModelPoints(
+  points: PricePoint[],
+  modelKey: string,
+  currency: string,
+  sinceIso: string,
+  zone?: string | null,
+): number[] {
+  const since = new Date(sinceIso).getTime();
+  const prices: number[] = [];
+  for (const point of points) {
+    if (point.modelKey !== modelKey || point.currency !== currency) continue;
+    if (zone && point.zone !== zone) continue;
+    if (!Number.isFinite(point.price) || point.price <= 0) continue;
+    if (new Date(point.observedAt).getTime() < since) continue;
+    prices.push(point.price);
+  }
+  return prices;
+}
+
+/** Mediana y MAD por modelo + moneda + zona en la ventana indicada. */
+export function medianAndMadForModel(
+  points: PricePoint[],
+  modelKey: string,
+  currency: string,
+  zone: string,
+  sinceIso: string,
+): ModelStatsResult | null {
+  const stats = robustStats(filterModelPoints(points, modelKey, currency, sinceIso, zone));
+  if (!stats) return null;
+  return { median: stats.median, mad: stats.mad, sampleSize: stats.sampleSize };
+}
+
+/** Mediana agregada de un modelo y moneda (todas las zonas); se usa para el histórico y la API. */
 export function medianForModel(
   points: PricePoint[],
   modelKey: string,
   currency: string,
   sinceIso: string,
 ): { median: number; sampleSize: number } | null {
-  const since = new Date(sinceIso).getTime();
-  const prices = points
-    .filter(
-      (point) =>
-        point.modelKey === modelKey &&
-        point.currency === currency &&
-        new Date(point.observedAt).getTime() >= since &&
-        Number.isFinite(point.price) &&
-        point.price > 0,
-    )
-    .map((point) => point.price);
-  const value = median(prices);
-  if (value === null) return null;
-  return { median: round2(value), sampleSize: prices.length };
+  const stats = robustStats(filterModelPoints(points, modelKey, currency, sinceIso));
+  if (!stats) return null;
+  return { median: stats.median, sampleSize: stats.sampleSize };
 }
 
 /**
- * Puntúa un anuncio frente a la mediana de su modelo.
- * "ganga" exige descuento >= umbral, muestras suficientes y reputación aceptable.
+ * Puntúa un anuncio frente a la mediana y MAD de su modelo + zona.
+ * "ganga" exige z robusto >= umbral, muestras suficientes y reputación aceptable.
  */
-export function applyScore(
-  listing: Listing,
-  medianValue: number | null,
-  sampleSize: number,
-  opts: ScoreOptions,
-): Listing {
-  const hasMedian = medianValue !== null && medianValue > 0 && sampleSize >= opts.minModelObservations;
+export function applyScore(listing: Listing, stats: ScoreStats | null, opts: ScoreOptions): Listing {
+  const medianValue = stats?.median ?? null;
+  const mad = stats?.mad ?? null;
+  const sampleSize = stats?.sampleSize ?? 0;
   const reputationOk =
     listing.sellerReputation !== null && listing.sellerReputation >= opts.minSellerReputation;
+
+  const hasMedian =
+    medianValue !== null && medianValue > 0 && sampleSize >= opts.minModelObservations;
 
   if (!hasMedian || medianValue === null) {
     return {
       ...listing,
       median: medianValue,
+      mad,
       sampleSize,
+      robustZ: null,
       discountPct: null,
       grossMargin: null,
       estimatedMargin: null,
@@ -83,15 +163,18 @@ export function applyScore(
     };
   }
 
+  const robustZ = robustZScore(medianValue, mad ?? 0, listing.price);
   const discountPct = (medianValue - listing.price) / medianValue;
   const grossMargin = round2(medianValue - listing.price);
   const estimatedMargin = round2(medianValue * (1 - opts.resaleFeePct) - listing.price);
-  const isDeal = discountPct >= opts.dealDiscountThreshold && reputationOk;
+  const isDeal = robustZ >= opts.dealZThreshold && reputationOk;
 
   return {
     ...listing,
     median: medianValue,
+    mad,
     sampleSize,
+    robustZ,
     discountPct: round2(discountPct),
     grossMargin,
     estimatedMargin,
@@ -101,11 +184,7 @@ export function applyScore(
 }
 
 /** Convierte un anuncio crudo en anuncio normalizado (sin puntuar aún). */
-export function normalizeRawListing(
-  raw: RawListing,
-  now: Date,
-  existing?: Listing | null,
-): Listing {
+export function normalizeRawListing(raw: RawListing, now: Date, existing?: Listing | null): Listing {
   const observedAt = now.toISOString();
   const modelKey = buildModelKey(raw.title);
   return {
@@ -116,6 +195,7 @@ export function normalizeRawListing(
     title: raw.title.trim(),
     modelKey,
     category: raw.category?.trim() || inferCategory(raw.title),
+    zone: normalizeZone(raw.location),
     location: raw.location?.trim() || null,
     sellerName: raw.sellerName?.trim() || null,
     sellerReputation:
@@ -131,7 +211,9 @@ export function normalizeRawListing(
     firstSeenAt: existing?.firstSeenAt ?? observedAt,
     lastSeenAt: observedAt,
     median: existing?.median ?? null,
+    mad: existing?.mad ?? null,
     sampleSize: existing?.sampleSize ?? 0,
+    robustZ: existing?.robustZ ?? null,
     discountPct: existing?.discountPct ?? null,
     grossMargin: existing?.grossMargin ?? null,
     estimatedMargin: existing?.estimatedMargin ?? null,
@@ -142,7 +224,7 @@ export function normalizeRawListing(
   };
 }
 
-/** Agrupa la evolución diaria de precios de un modelo para el gráfico del panel. */
+/** Agrupa la evolución y la mediana de precios por modelo para las barras y el panel. */
 export function computeModelStats(
   points: PricePoint[],
   listings: Listing[],

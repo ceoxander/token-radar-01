@@ -40,6 +40,7 @@ export interface AppConfig {
   telegramChatId: string;
   medianWindowDays: number;
   dealDiscountThreshold: number;
+  dealZThreshold: number;
   minSellerReputation: number;
   minModelObservations: number;
   resaleFeePct: number;
@@ -80,6 +81,7 @@ export function getConfig(): AppConfig {
     telegramChatId: (process.env.TELEGRAM_CHAT_ID ?? '').trim(),
     medianWindowDays: int('MEDIAN_WINDOW_DAYS', 30),
     dealDiscountThreshold: num('DEAL_DISCOUNT_THRESHOLD', 0.35),
+    dealZThreshold: num('DEAL_Z_THRESHOLD', 3.0),
     minSellerReputation: num('MIN_SELLER_REPUTATION', 70),
     minModelObservations: int('MIN_MODEL_OBSERVATIONS', 3),
     resaleFeePct: num('RESALE_FEE_PCT', 0.13),

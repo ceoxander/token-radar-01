@@ -144,13 +144,19 @@ export class MemoryStore implements Store {
     }
   }
 
-  async getModelPricePoints(modelKey: string, currency: string, sinceIso: string): Promise<PricePoint[]> {
+  async getModelPricePoints(
+    modelKey: string,
+    currency: string,
+    sinceIso: string,
+    zone?: string,
+  ): Promise<PricePoint[]> {
     const since = new Date(sinceIso).getTime();
     return state()
       .pricePoints.filter(
         (point) =>
           point.modelKey === modelKey &&
           point.currency === currency &&
+          (!zone || point.zone === zone) &&
           new Date(point.observedAt).getTime() >= since,
       )
       .map((point) => ({ ...point }));

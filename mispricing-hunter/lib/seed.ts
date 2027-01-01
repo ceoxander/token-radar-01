@@ -1,9 +1,10 @@
 // Datos semilla deterministas para el modo demo (sin Supabase ni credenciales).
-// Genera 30 días de historial de precios por modelo y anuncios actuales con gangas.
+// Genera 30 días de historial de precios por modelo y zona, y anuncios actuales con gangas.
 
 import { getConfig } from './config';
 import { slugifyQuery } from './normalize';
-import { applyScore, medianForModel, round2, scoreOptionsFromConfig } from './scoring';
+import { applyScore, medianAndMadForModel, round2, scoreOptionsFromConfig } from './scoring';
+import { normalizeZone } from './zone';
 import type { Listing, PricePoint, RawListing, SourceId, Store } from './types';
 
 interface DemoModel {
@@ -14,7 +15,7 @@ interface DemoModel {
   condition: string;
 }
 
-// Las claves deben coincidir con buildModelKey(query).
+// Las claves deben coincidir con buildModelKey(query). 10 modelos (≥5 exigidos) con 30 días de historial.
 const DEMO_MODELS: DemoModel[] = [
   { query: 'iphone 13 128gb', modelKey: 'iphone 13 128 gb', category: 'smartphone', median: 420, condition: 'usado' },
   { query: 'macbook air m1 256gb', modelKey: 'macbook air m1 256 gb', category: 'laptop', median: 600, condition: 'usado' },
@@ -35,6 +36,14 @@ const SOURCE_LOCATIONS: Record<string, string> = {
   wallapop: 'Madrid, ES',
   ebay: 'Miami, FL, US',
   fbmarketplace: 'Los Ángeles, CA, US',
+};
+
+// Zona del historial por fuente (coherente con la ubicación de cada anuncio demo).
+const SOURCE_ZONES: Record<string, string> = {
+  mercadolibre: 'MX',
+  wallapop: 'ES',
+  ebay: 'US',
+  fbmarketplace: 'US',
 };
 
 // Generador pseudoaleatorio con semilla para que los datos demo sean estables.
@@ -111,6 +120,7 @@ export async function seedDemoData(store: Store): Promise<void> {
           listingId: `demo:hist:${model.modelKey}:${daysAgo}:${sample}`,
           modelKey: model.modelKey,
           source,
+          zone: SOURCE_ZONES[source],
           price,
           currency: 'USD',
           observedAt,
@@ -126,6 +136,8 @@ export async function seedDemoData(store: Store): Promise<void> {
       const source = DEMO_SOURCES[(i + modelIndex) % DEMO_SOURCES.length];
       const baseTitle = titleCase(model.query);
       const sourceId = `demo-${modelIndex}-${i}`;
+      const location = SOURCE_LOCATIONS[source];
+      const zone = normalizeZone(location);
 
       let raw: RawListing;
       if (i === 0) {
@@ -138,7 +150,7 @@ export async function seedDemoData(store: Store): Promise<void> {
           price: round2(model.median * (0.56 + rng() * 0.08)),
           currency: 'USD',
           category: model.category,
-          location: SOURCE_LOCATIONS[source],
+          location,
           sellerName: `vendedor_${source}_${modelIndex}a`,
           sellerReputation: 80 + Math.floor(rng() * 18),
           sellerReviews: 25 + Math.floor(rng() * 300),
@@ -154,7 +166,7 @@ export async function seedDemoData(store: Store): Promise<void> {
           price: round2(model.median * (0.48 + rng() * 0.1)),
           currency: 'USD',
           category: model.category,
-          location: SOURCE_LOCATIONS[source],
+          location,
           sellerName: `vendedor_${source}_${modelIndex}b`,
           sellerReputation: 35 + Math.floor(rng() * 25),
           sellerReviews: 0 + Math.floor(rng() * 4),
@@ -170,7 +182,7 @@ export async function seedDemoData(store: Store): Promise<void> {
           price: round2(model.median * (0.6 + rng() * 0.04)),
           currency: 'USD',
           category: model.category,
-          location: SOURCE_LOCATIONS[source],
+          location,
           sellerName: `vendedor_${source}_${modelIndex}d`,
           sellerReputation: 75 + Math.floor(rng() * 22),
           sellerReviews: 10 + Math.floor(rng() * 180),
@@ -186,7 +198,7 @@ export async function seedDemoData(store: Store): Promise<void> {
           price: round2(model.median * (0.96 + rng() * 0.1)),
           currency: 'USD',
           category: model.category,
-          location: SOURCE_LOCATIONS[source],
+          location,
           sellerName: `vendedor_${source}_${modelIndex}c${i}`,
           sellerReputation: 75 + Math.floor(rng() * 24),
           sellerReviews: 5 + Math.floor(rng() * 220),
@@ -202,6 +214,7 @@ export async function seedDemoData(store: Store): Promise<void> {
         title: raw.title,
         modelKey: model.modelKey,
         category: model.category,
+        zone,
         location: raw.location ?? null,
         sellerName: raw.sellerName ?? null,
         sellerReputation: raw.sellerReputation ?? null,
@@ -214,7 +227,9 @@ export async function seedDemoData(store: Store): Promise<void> {
         firstSeenAt: nowIso,
         lastSeenAt: nowIso,
         median: null,
+        mad: null,
         sampleSize: 0,
+        robustZ: null,
         discountPct: null,
         grossMargin: null,
         estimatedMargin: null,
@@ -225,10 +240,8 @@ export async function seedDemoData(store: Store): Promise<void> {
       };
 
       const modelHistory = history.filter((point) => point.modelKey === model.modelKey);
-      const medianResult = medianForModel(modelHistory, model.modelKey, 'USD', sinceIso);
-      listings.push(
-        applyScore(base, medianResult?.median ?? null, medianResult?.sampleSize ?? 0, opts),
-      );
+      const stats = medianAndMadForModel(modelHistory, model.modelKey, 'USD', zone, sinceIso);
+      listings.push(applyScore(base, stats, opts));
     }
   });
 
@@ -248,7 +261,7 @@ export async function seedDemoData(store: Store): Promise<void> {
         via: 'seed',
         fetched: listings.length,
         saved: listings.length,
-        message: 'Datos semilla deterministas del modo demo',
+        message: 'Datos semilla deterministas del modo demo (30 días, 10 modelos)',
       },
     ],
     listingsScanned: listings.length,

@@ -1,6 +1,6 @@
 # TELEMETRY.md — registro de ejecuciones y gates
 
-Este archivo lo escriben el pipeline (`lib/telemetry.ts`), el script de calibración (`scripts/evaluate-calibration.ts`) y el agente en cada gate. No editar a mano las filas generadas.
+Este archivo lo escriben el pipeline (`src/scrapers/telemetry.ts`), el script de calibración (`scripts/evaluate-calibration.ts`) y el agente en cada gate. No editar a mano las filas generadas.
 
 ## Gates por fase
 
@@ -8,6 +8,7 @@ Este archivo lo escriben el pipeline (`lib/telemetry.ts`), el script de calibrac
 | --- | --- | --- | --- |
 | 0 | `npm install && npm run build && npm test` en verde, `/api/health` 200 | ✅ | `npm test` 7/7; build OK; `GET /api/health` 200 en local (modo demo) |
 | 1 | 2 adaptadores con fixture, selector roto falla, 2 ejecuciones sin duplicar | ✅ | 16/16 tests (`tests/scrapers.test.ts`); fixtures ML/eBay; idempotencia en `MemoryStore`; `/api/scan` deja `sourceStatus` degradado/bloqueado y filas en TELEMETRY.md |
+| 2 | Precisión mínima 0.5 medida por el script sobre datos guardados | ✅ | `npm run evaluate`: precisión 1.000, FP 0, cobertura 1.000 (15/15), 10 modelos, 50 muestras; z calibrado=3.0; 21/21 tests |
 
 ## Ejecuciones de scraping
 
@@ -24,6 +25,10 @@ Este archivo lo escriben el pipeline (`lib/telemetry.ts`), el script de calibrac
 ## Corridas de calibración
 
 <!-- CALIBRATION_TELEMETRY -->
+| Fecha | Modo | Modelos | Z | Precisión | FP | Tasa FP | Cobertura | Positivos | Marcados | TP | Nota |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2027-01-01T06:34:41.120Z | demo | 10 | 2 | 1.000 | 0 | 0.000 | 1.000 | 15 | 15 | 15 | recomendado z=3; muestras=50; sinStats=0; filtrados=0 |
+| 2027-01-01T06:35:12.439Z | demo | 10 | 3 | 1.000 | 0 | 0.000 | 1.000 | 15 | 15 | 15 | recomendado z=3; muestras=50; sinStats=0; filtrados=0 |
 
 ## Intentos de despliegue
 

@@ -82,6 +82,7 @@ export async function getDashboardData(): Promise<DashboardData> {
     config: {
       resaleFeePct: cfg.resaleFeePct,
       dealDiscountThreshold: cfg.dealDiscountThreshold,
+      dealZThreshold: cfg.dealZThreshold,
       minSellerReputation: cfg.minSellerReputation,
       medianWindowDays: cfg.medianWindowDays,
       defaultCurrency: 'USD',
