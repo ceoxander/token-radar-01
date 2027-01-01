@@ -1,19 +1,16 @@
 # HANDOFF.md — estado exacto del trabajo
 
-Actualizado: 2027-01-01 (fases 0-3 completadas).
+Actualizado: 2027-01-01 (fases 0-4 completadas).
 
 ## Estado
-- Fases 0-3 completadas y commiteadas.
-- Fase 3: landing pública `/` (5 gangas demo, contador de aciertos, planes), panel en `/panel`, auth Supabase Auth (`@supabase/ssr`) con fallback demo local (cookie HMAC), tabla `subscriptions` (migración 0003), límites por plan (2/25/100 alertas al día), webhook Lemon Squeezy HMAC (200/401) y checkout por env.
-- Gates verificados en local con `npm run build` y servidor `npm run start`; 27/27 tests. Sin credenciales reales (B-001): pago y Supabase Auth real sin validar.
+- Fases 0-4 completadas y commiteadas.
+- Fase 4: digest diario de 3 gangas (`GET /api/cron/digest`, cron `0 12 * * *`), webhook `/api/telegram/webhook` con `/start` (enlace de suscripción + contador), contador público de aciertos en landing/digest//start; `vercel.json` con crons `*/10` (scan) y `0 12` (digest).
+- Gates F1-F4 verificados en local; 33/33 tests y build OK. Sin credenciales reales (B-001): post real a Telegram bloqueado (B-005).
 
 ## Siguiente acción
-- Fase 4: digest diario con 3 mejores gangas, post automático a canal de Telegram (`TELEGRAM_CHANNEL_ID`), `/api/telegram/webhook` con `/start` que responde con enlace de suscripción, contador público de aciertos, cron diario; gate: post real a canal de prueba (bloqueado por B-001 → documentar).
+- Fase 5: categorías por YAML (`config/categories.yaml` + `lib/categories.ts` con paquete `yaml`), migración de datos actuales a la categoría `tech` (migración 0004 o script), `outputFileTracingIncludes`, test de añadir categoría sin tocar código.
 
-## Archivos tocados (fase 3)
-- `lib/{plans,session,lemonsqueezy,auth,public,config,types,pipeline,telegram}.ts`
-- `lib/store/{memory,supabase}.ts`, `supabase/migrations/0003_subscriptions.sql`
-- `app/page.tsx` (landing), `app/panel/page.tsx`, `app/login/page.tsx`, `components/AuthForm.tsx`, `components/Dashboard.tsx`
-- `app/api/auth/{signup,login,logout,me}/route.ts`, `app/api/webhooks/lemonsqueezy/route.ts`
-- Guards en `app/api/{dashboard,history,purchases,purchases/[id],scan}/route.ts`; eliminado `middleware.ts`
-- `tests/product.test.ts`, `.env.example`, `README.md`
+## Archivos tocados (fase 4)
+- `lib/{distribution,digest,public,config,telegram}.ts`
+- `app/api/cron/digest/route.ts`, `app/api/telegram/webhook/route.ts`
+- `vercel.json`, `tests/distribution.test.ts`, `.env.example`, `README.md`

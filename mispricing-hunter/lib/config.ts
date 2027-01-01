@@ -39,6 +39,8 @@ export interface AppConfig {
   cronSecret: string;
   telegramBotToken: string;
   telegramChatId: string;
+  telegramChannelId: string;
+  appUrl: string;
   medianWindowDays: number;
   dealDiscountThreshold: number;
   dealZThreshold: number;
@@ -81,6 +83,8 @@ export function getConfig(): AppConfig {
     cronSecret: process.env.CRON_SECRET ?? '',
     telegramBotToken: (process.env.TELEGRAM_BOT_TOKEN ?? '').trim(),
     telegramChatId: (process.env.TELEGRAM_CHAT_ID ?? '').trim(),
+    telegramChannelId: (process.env.TELEGRAM_CHANNEL_ID ?? '').trim(),
+    appUrl: (process.env.APP_URL ?? '').trim() || 'http://localhost:3000',
     medianWindowDays: int('MEDIAN_WINDOW_DAYS', 30),
     dealDiscountThreshold: num('DEAL_DISCOUNT_THRESHOLD', 0.35),
     dealZThreshold: num('DEAL_Z_THRESHOLD', 3.0),

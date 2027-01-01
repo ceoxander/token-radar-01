@@ -1,6 +1,7 @@
 // Datos públicos de la landing: 5 mejores gangas activas, contador de aciertos y planes.
 // No expone datos personales (vendedor, ubicación exacta) ni información del panel.
 
+import type { PublicHitStats } from './distribution';
 import { PLAN_LIMITS, PLAN_ORDER, checkoutUrlForPlan, type PlanId } from './plans';
 import { SOURCE_LABELS } from './scoring';
 import { getStore } from './store';
@@ -35,13 +36,25 @@ export interface PublicPlan {
 export interface PublicHomeData {
   mode: 'demo' | 'supabase';
   deals: PublicDeal[];
-  stats: {
-    activeDeals: number;
-    soldCount: number;
-    realizedPnl: number;
-    profitableSold: number;
-  };
+  stats: PublicHitStats;
   plans: PublicPlan[];
+}
+
+/** Contador público de aciertos calculado desde el almacén activo (landing, digest y /start). */
+export async function getPublicHitStats(): Promise<PublicHitStats> {
+  const store = getStore();
+  await store.ensureReady();
+  const listings = await store.getListings({ limit: 2000, includeBought: true });
+  const purchases = await store.listPurchases();
+  const sold = purchases.filter((purchase) => purchase.status === 'sold');
+  const realizedPnl = sold.reduce((sum, purchase) => sum + (purchase.netProfit ?? 0), 0);
+  return {
+    soldCount: sold.length,
+    profitableSold: sold.filter((purchase) => (purchase.netProfit ?? 0) > 0).length,
+    realizedPnl: Math.round(realizedPnl * 100) / 100,
+    dealsAlerted: listings.filter((listing) => Boolean(listing.alertedAt)).length,
+    activeDeals: listings.filter((listing) => listing.status === 'active' && listing.isDeal).length,
+  };
 }
 
 export async function getPublicHomeData(): Promise<PublicHomeData> {
@@ -76,10 +89,7 @@ export async function getPublicHomeData(): Promise<PublicHomeData> {
     sampleSize: listing.sampleSize,
   }));
 
-  const purchases = await store.listPurchases();
-  const sold = purchases.filter((purchase) => purchase.status === 'sold');
-  const realizedPnl = sold.reduce((sum, purchase) => sum + (purchase.netProfit ?? 0), 0);
-  const profitableSold = sold.filter((purchase) => (purchase.netProfit ?? 0) > 0).length;
+  const stats = await getPublicHitStats();
 
   const plans: PublicPlan[] = PLAN_ORDER.map((id) => ({
     id,
@@ -92,12 +102,7 @@ export async function getPublicHomeData(): Promise<PublicHomeData> {
   return {
     mode: store.mode,
     deals,
-    stats: {
-      activeDeals: activeDeals.length,
-      soldCount: sold.length,
-      realizedPnl: Math.round(realizedPnl * 100) / 100,
-      profitableSold,
-    },
+    stats,
     plans,
   };
 }

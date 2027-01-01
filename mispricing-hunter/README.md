@@ -94,6 +94,8 @@ mispricing-hunter/
 │   └── api/
 │       ├── auth/signup|login|logout|me/route.ts
 │       ├── webhooks/lemonsqueezy/route.ts  # webhook firmado (200/401)
+│       ├── telegram/webhook/route.ts       # /start con enlace de suscripción
+│       ├── cron/digest/route.ts            # digest diario al canal (3 gangas)
 │       ├── dashboard/route.ts       # GET datos del panel
 │       ├── history/route.ts         # GET histórico por modelo
 │       ├── purchases/route.ts       # POST registrar compra
@@ -116,7 +118,9 @@ mispricing-hunter/
 │   ├── auth.ts / session.ts         # sesión Supabase o demo, cookie HMAC, Basic Auth
 │   ├── plans.ts                     # planes y límite diario de alertas
 │   ├── lemonsqueezy.ts              # firma HMAC y eventos del webhook
-│   ├── public.ts                    # datos públicos de la landing
+│   ├── public.ts                    # datos públicos de la landing y contador de aciertos
+│   ├── distribution.ts              # digest diario, respuesta /start y contador
+│   ├── digest.ts                    # ejecutor del digest al canal de Telegram
 │   ├── pipeline.ts                  # orquestador del escaneo
 │   ├── dashboard.ts                 # agregados del panel
 │   ├── pnl.ts                       # ganancia realizada / esperada
@@ -149,7 +153,10 @@ Copia `.env.example` a `.env.local` (local) o configúralas en Vercel.
 | `LEMONSQUEEZY_WEBHOOK_SECRET` | Para pagos | Signing secret del webhook; se valida `X-Signature` (HMAC-SHA256) y se responde 401 a firma inválida. |
 | `LEMONSQUEEZY_CHECKOUT_URL_PRO` / `LEMONSQUEEZY_CHECKOUT_URL_BUSINESS` | Para pagos | URLs de checkout de cada plan (o `LEMONSQUEEZY_CHECKOUT_URL` común). |
 | `CRON_SECRET` | Sí en producción | Vercel lo envía como `Authorization: Bearer <CRON_SECRET>` al cron. |
-| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Para alertas | Token de @BotFather y chat o canal destino (el bot debe estar dentro). |
+| `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` | Para alertas | Token de @BotFather y chat del propietario (el bot debe estar dentro). |
+| `TELEGRAM_CHANNEL_ID` | Para el digest | Canal (por ejemplo `@mi_canal` o `-100…`) donde se publica el digest diario; si falta usa `TELEGRAM_CHAT_ID`. |
+| `TELEGRAM_WEBHOOK_SECRET` | Recomendada en producción | Secreto del webhook de Telegram (`X-Telegram-Bot-Api-Secret-Token`); 401 si no coincide. |
+| `APP_URL` | Para `/start` | URL pública usada en el enlace de suscripción cuando no hay checkout configurado. |
 | `MEDIAN_WINDOW_DAYS` | No (`30`) | Ventana de la mediana. |
 | `DEAL_Z_THRESHOLD` | No (`3.0`) | Umbral de z-score robusto para marcar ganga. Calibrado con `npm run evaluate`. |
 | `DEAL_DISCOUNT_THRESHOLD` | No (`0.35`) | Descuento de referencia usado como etiqueta de verdad en la evaluación. |
@@ -238,6 +245,12 @@ Formato de alerta: descuento, título, precio, mediana y muestras, margen estima
 4. El plan se asocia por el email del comprador (`attributes.user_email` o `meta.custom_data.email`); incluye `custom_data.plan` (`pro`/`business`) en el checkout si quieres forzar el plan.
 5. Ejecuta las migraciones `0001`, `0002` y `0003` en orden en Supabase SQL Editor.
 
+### Distribución en Telegram
+
+- **Canal y digest diario:** define `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` y `CRON_SECRET`. Vercel ejecuta `GET /api/cron/digest` a las 12:00 UTC (`0 12 * * *`) y publica las 3 mejores gangas activas ordenadas por z-score robusto, con precio, mediana, descuento, margen estimado, fuente, zona y el contador público de aciertos.
+- **Webhook `/start`:** registra el webhook con `setWebhook` de Telegram apuntando a `https://<tu-dominio>/api/telegram/webhook` y `secret_token` = `TELEGRAM_WEBHOOK_SECRET`. Cada `/start` responde al chat con el enlace de suscripción (checkout de Pro si está configurado o `APP_URL/#precios`) y el contador público de aciertos.
+- **Contador público de aciertos:** se calcula desde compras cerradas (`status = sold`): operaciones cerradas, operaciones con ganancia y P&L realizado en USD. Se muestra en la landing, en el digest y en `/start`.
+
 ---
 
 ## API
@@ -258,6 +271,8 @@ Formato de alerta: descuento, título, precio, mediana y muestras, margen estima
 | PATCH | `/api/purchases/[id]` | Sesión o Basic Auth | `status` (`open`/`sold`/`cancelled`), `salePrice`, `extraCosts`, `notes` |
 | POST | `/api/scan` | Sesión o Basic Auth | Escaneo manual |
 | GET | `/api/cron/scan` | `Authorization: Bearer CRON_SECRET` | Escaneo programado |
+| GET | `/api/cron/digest` | `Authorization: Bearer CRON_SECRET` | Digest diario con las 3 mejores gangas al canal |
+| POST | `/api/telegram/webhook` | Secreto de Telegram (opcional) | `/start` responde con enlace de suscripción y contador; `401` con secreto inválido |
 
 Ejemplo de compra:
 

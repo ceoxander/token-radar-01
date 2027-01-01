@@ -150,11 +150,11 @@ export interface PublicHitStats { soldCount: number; realizedPnl: number; dealsA
 ```
 
 ### Estado
-- [ ] Plan escrito
-- [ ] Build
-- [ ] Gate
-- [ ] Auditoría
-- [ ] Commit
+- [x] Plan escrito
+- [x] Build (`npm run build` OK; 33/33 tests)
+- [x] Gate (degradado por B-001: envío HTTP verificado contra receptor local de la API de Telegram con `TELEGRAM_API_BASE`; digest 200 con `CRON_SECRET` y 401 sin token, 3 gangas top capturadas en `chat_id=@misprice_test`; webhook `/start` 200 con enlace de suscripción y 401 con secreto inválido; contador público en landing, digest y `/start`)
+- [x] Auditoría (revisados parseo de `/start`, secreto del webhook, auth de cron, fallback de chat `TELEGRAM_CHANNEL_ID||TELEGRAM_CHAT_ID`, digest sin datos sensibles y `TELEGRAM_API_BASE` documentado solo para pruebas)
+- [x] Commit
 
 ---
 

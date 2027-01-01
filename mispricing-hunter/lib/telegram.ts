@@ -20,7 +20,8 @@ export async function sendTelegramMessage(text: string, chatIdOverride?: string)
   }
 
   try {
-    const response = await fetch(`https://api.telegram.org/bot${cfg.telegramBotToken}/sendMessage`, {
+    const base = (process.env.TELEGRAM_API_BASE ?? 'https://api.telegram.org').replace(/\/+$/, '');
+    const response = await fetch(`${base}/bot${cfg.telegramBotToken}/sendMessage`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

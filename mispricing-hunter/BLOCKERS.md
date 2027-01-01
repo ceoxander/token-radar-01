@@ -20,6 +20,12 @@ Formato: fase · bloqueo · impacto · mitigación · cómo desbloquear.
 - **Mitigación:** el bloque de demo lee del almacén activo; al conectar Supabase y fuentes reales se muestran las gangas reales sin cambiar código.
 - **Desbloquear:** B-002 + `SUPABASE_URL`/key.
 
+## B-005 · Fase 4 · Post real de Telegram sin token ni canal de prueba
+- **Bloqueo:** derivado de B-001: no hay `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` ni un canal de prueba real.
+- **Impacto:** el gate de Fase 4 se validó por HTTP contra un receptor local de la API de Telegram (`TELEGRAM_API_BASE`), no contra Telegram real.
+- **Mitigación:** `GET /api/cron/digest` (cron diario `0 12 * * *`) y `POST /api/telegram/webhook` implementados y probados; 33/33 tests; contador público visible en landing, digest y `/start`.
+- **Desbloquear:** definir `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` (y opcional `TELEGRAM_WEBHOOK_SECRET`), registrar `setWebhook`, ejecutar el digest una vez y confirmar el post en el canal.
+
 ## B-004 · Fase 6 · Sin despliegue público ni dominio
 - **Bloqueo:** falta `VERCEL_TOKEN`/CLI autenticada y no hay dominio configurado.
 - **Impacto:** no se puede verificar URL pública 200 ni cron de producción; gate de fase 6 degradado.

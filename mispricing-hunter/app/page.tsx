@@ -7,7 +7,7 @@ export const dynamic = 'force-dynamic';
 const FALLBACK_DATA: PublicHomeData = {
   mode: 'demo',
   deals: [],
-  stats: { activeDeals: 0, soldCount: 0, realizedPnl: 0, profitableSold: 0 },
+  stats: { activeDeals: 0, soldCount: 0, realizedPnl: 0, profitableSold: 0, dealsAlerted: 0 },
   plans: [],
 };
 
