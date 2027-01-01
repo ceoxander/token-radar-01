@@ -294,6 +294,14 @@ export function getSiteUrl(): string; // APP_URL | NEXT_PUBLIC_APP_URL | http://
 - Verificación local (modo demo, `SCRAPER_SOURCES=vinted`): 4 búsquedas → 120 anuncios, 106 guardados; en el segundo escaneo aparecen z-scores reales (`playstation 5` z=1.49, `iphone 13` z=1.42) sin superar el umbral. ML/eBay/Wallapop siguen bloqueados (B-002).
 - `npm run typecheck` OK; `npm test` 41/41.
 
+**Pagos con Stripe, más búsquedas de Vinted y primera ganga real (2027-01-01):**
+- Lemon Squeezy dejó de aceptar cuentas nuevas el 2026-11-16 y cierra el 2027-03-31. Se migró el cobro a Stripe: `lib/stripe.ts` (verificación `Stripe-Signature` y traducción de `checkout.session.completed` y `customer.subscription.*`), `app/api/webhooks/stripe/route.ts` (200/401/503; asocia eventos por email o por id de suscripción) y `checkoutUrlForPlan` con `STRIPE_PAYMENT_LINK_PRO` / `STRIPE_PAYMENT_LINK_BUSINESS`. Se eliminó `lib/lemonsqueezy.ts` y su ruta; textos de landing y registro actualizados. Pendiente solo de credenciales de Stripe (B-001).
+- Búsquedas de Vinted por defecto de 4 a 12 (`iphone 13 128gb`, `iphone 14 128gb`, `macbook air m1`, `macbook air m2`, `ipad air`, `playstation 5`, `nintendo switch oled`, `steam deck`, `rtx 3060`, `rtx 4070`, `airpods pro`, `galaxy s23`).
+- El escaneo con 12 búsquedas tardaba 59 s (límite 60 s) porque consultaba los precios modelo a modelo; `lib/pipeline.ts` ahora carga todos los puntos de precio recientes una vez (`getRecentPricePoints`) y el escaneo baja a ~40 s.
+- Prueba en producción (runs `53196302630` y `53197011814`): Vinted `fetched:360`, `saved:332`, `listingsScanned:364`; 364 anuncios reales en Supabase.
+- **Primera ganga real:** `MacBook Air M2`, 500 € frente a mediana 650 € (n=3), z=4.05, vendedor con reputación 80/100 (Vinted ES). Alerta de Telegram enviada (`deals:1`, `newAlerts:1`, `telegram.sent:1`). Digest real ejecutado (run `53197213272`): `{"sent":true,"count":1}`. La landing muestra la ganga real desde Supabase en vez de la demo.
+- `npm run typecheck` OK; `npm test` 41/41; `npm run build` OK.
+
 ---
 
 ## Reporte de gates
