@@ -199,11 +199,11 @@ export function resolveCategory(input: { title: string; modelKey: string; price:
 Sin tipos nuevos. Config: `vercel.json` crons `*/10 * * * *` (scan) y `0 13 * * *` (digest).
 
 ### Estado
-- [ ] Plan escrito
-- [ ] Build
-- [ ] Gate
-- [ ] Auditoría
-- [ ] Commit
+- [x] Plan escrito
+- [x] Build (`npm run build` OK en local y en el build de Vercel; 38/38 tests)
+- [⚠️] Gate (parcial: URL temporal anónima `https://rushing-kazoo-eb5xfw2.tmp.now` respondió 200 en `/` con 5 gangas demo, `/api/health` 200 demo, `/login` 200 y `/panel` 307; verificado también `/api/cron/scan` 200 con `CRON_SECRET` y 401 sin token en local. Bloqueado B-004/B-005: deploy anónimo no admite crons, expira en ~1 h y no hay `VERCEL_TOKEN` ni Telegram real para la primera alerta)
+- [x] Auditoría (revisados `vercel.json` con `*/10` y `0 12`, límite de crons de Vercel Hobby documentado con alternativa gratuita, checklist de variables, migraciones 0001-0004, pasos setWebhook/Lemon y verificación de la URL temporal)
+- [x] Commit
 
 ---
 

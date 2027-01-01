@@ -134,7 +134,7 @@ mispricing-hunter/
 ├── supabase/migrations/0002_calibration.sql
 ├── supabase/migrations/0003_subscriptions.sql
 ├── supabase/migrations/0004_categories.sql
-├── vercel.json                      # cron horario
+├── vercel.json                      # crons: scan */10 min y digest diario 12:00 UTC
 ├── .env.example
 ├── GRAY.md
 └── package.json
@@ -215,28 +215,38 @@ Formato de alerta: descuento, título, precio, mediana y muestras, margen estima
 
 ## Deploy en Vercel
 
-1. Sube el repositorio a GitHub (o usa `vercel` CLI).
+1. Sube el repositorio a GitHub (o usa `vercel` CLI con `VERCEL_TOKEN`).
 2. En [vercel.com/new](https://vercel.com/new) importa el repo. Si `mispricing-hunter` está dentro de otro repo, define **Root Directory** = `mispricing-hunter`. Framework: Next.js (detectado automáticamente).
-3. En **Environment Variables** añade las variables de la tabla anterior. Mínimo recomendado para producción:
-   - `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`
-   - `DASHBOARD_USER`, `DASHBOARD_PASSWORD`
-   - `CRON_SECRET` (por ejemplo `openssl rand -hex 24`)
-   - `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`
-   - `SCRAPE_QUERIES` con tus modelos objetivo
-4. Deploy. Abre la URL; el navegador pedirá usuario y contraseña (Basic Auth).
-5. **Cron**: `vercel.json` programa `/api/cron/scan` cada hora (`0 * * * *`). Vercel Cron añade automáticamente `Authorization: Bearer <CRON_SECRET>` cuando `CRON_SECRET` está definido en el proyecto.
-   - En plan Hobby, los crons de Vercel tienen frecuencia limitada (una vez al día) y las funciones tienen límite de duración. Las rutas ya declaran `maxDuration = 60`; si tu plan no permite 60 s, reduce `SCRAPE_QUERIES`, `SCRAPER_SOURCES` o `MAX_RESULTS_PER_SOURCE`, o dispara el cron desde fuera.
-   - Alternativa sin coste para cada 10-15 minutos: [cron-job.org](https://cron-job.org) o GitHub Actions con:
-     ```bash
-     curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://tu-app.vercel.app/api/cron/scan
-     ```
-   - En local sin credenciales, `curl http://localhost:3000/api/cron/scan` funciona para probar.
-6. El botón **Escanear ahora** del panel sirve para disparos manuales sin esperar al cron.
+3. Ejecuta las migraciones SQL en Supabase SQL Editor en orden: `supabase/migrations/0001_init.sql`, `0002_calibration.sql`, `0003_subscriptions.sql` y `0004_categories.sql`.
+4. En **Settings → Environment Variables** carga (producción):
+   - **Datos y auth:** `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY`, `AUTH_SECRET` (`openssl rand -hex 24`), `APP_URL` (tu dominio final).
+   - **Panel (opcional):** `DASHBOARD_USER`, `DASHBOARD_PASSWORD` (acceso Basic Auth del propietario).
+   - **Cron:** `CRON_SECRET` (`openssl rand -hex 24`).
+   - **Telegram:** `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_CHANNEL_ID`, `TELEGRAM_WEBHOOK_SECRET` (`openssl rand -hex 24`).
+   - **Pagos:** `LEMONSQUEEZY_WEBHOOK_SECRET`, `LEMONSQUEEZY_CHECKOUT_URL_PRO`, `LEMONSQUEEZY_CHECKOUT_URL_BUSINESS`.
+   - **Scraping:** `SCRAPE_QUERIES`, opcional `MELI_ACCESS_TOKEN`, `EBAY_CLIENT_ID`, `EBAY_CLIENT_SECRET`, `EBAY_ACCESS_TOKEN`, `SCRAPER_PROXY_URL`.
+   - **Verticales:** `CATEGORIES_FILE` solo si usas otra ruta; por defecto `config/categories.yaml` viaja en el bundle (`outputFileTracingIncludes`).
+5. Deploy (`vercel --prod` o push a `main`). Sin `VERCEL_TOKEN`/login se puede crear un deploy temporal anónimo con `npx vercel deploy --temporary --yes --local-config <json sin crons>`: expira en ~1 hora, va en modo demo y no admite crons ni variables.
+6. **Dominio:** Settings → Domains → añade tu dominio y apunta el DNS (A/CNAME) como indique Vercel. Actualiza `APP_URL` con ese dominio.
+7. **Crons (`vercel.json`):**
+   - `/api/cron/scan` cada 10 minutos (`*/10 * * * *`).
+   - `/api/cron/digest` diario a las 12:00 UTC (`0 12 * * *`).
+   - Vercel Cron envía `Authorization: Bearer <CRON_SECRET>` automáticamente si `CRON_SECRET` está definido.
+   - **Plan Hobby:** Vercel limita los crons a una vez al día. Para cada 10 minutos usa Vercel Pro (~20 USD/mes) o una alternativa gratuita que llame cada 10 minutos con `curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://tu-dominio/api/cron/scan` (GitHub Actions programado o cron-job.org), dejando el cron diario de Vercel como respaldo.
+8. **Webhook de Telegram:** `curl "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/setWebhook" -d "url=https://tu-dominio/api/telegram/webhook&secret_token=$TELEGRAM_WEBHOOK_SECRET"`.
+9. **Webhook de Lemon Squeezy:** apunta a `https://tu-dominio/api/webhooks/lemonsqueezy` con los eventos `order_created`, `subscription_created`, `subscription_updated`, `subscription_cancelled`, `subscription_resumed`, `subscription_expired`, `subscription_paused`.
+10. **Verificación post-deploy:**
+    ```bash
+    curl -fsS https://tu-dominio/api/health
+    curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://tu-dominio/api/cron/scan
+    curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://tu-dominio/api/cron/digest
+    ```
+    Revisa que `/` devuelva 200, `/panel` redirija a `/login`, el resumen del scan marque las fuentes y el digest aparezca en el canal. El botón **Escanear ahora** del panel sirve para disparos manuales.
 
 ### Notas de operación
 
 - Los marketplaces bloquean con frecuencia IPs de datacenter (Vercel, AWS): verás `HTTP 403`, verificación de cuenta o HTML sin anuncios en el resumen. Cada adaptador intenta el respaldo a API oficial si hay credenciales. Si ambos fallan, la fuente se omite y el escaneo continúa.
-- Los selectores HTML cambian: si una fuente devuelve 0 anuncios durante varios días, revisa su adaptador en `lib/sources/`.
+- Los selectores HTML cambian: si una fuente devuelve 0 anuncios durante varios días, revisa su adaptador en `src/scrapers/`.
 - La caché HTTP evita repetir la misma búsqueda dentro de los 10 minutos.
 - El panel exige sesión (Supabase Auth o auth demo local) o Basic Auth si defines `DASHBOARD_PASSWORD`. En producción configura `SUPABASE_ANON_KEY` y `AUTH_SECRET`.
 - Planes y límites diarios de alertas en `lib/plans.ts`: Gratis `0 USD` (2 alertas/día), Pro `9 USD/mes` (25/día), Negocio `15 USD/mes` (100/día). El límite se aplica por suscriptor con `telegram_chat_id` activo y contador diario en `app_meta` (`alertUsage:<email>:<fecha>`).

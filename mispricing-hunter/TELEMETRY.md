@@ -12,6 +12,7 @@ Este archivo lo escriben el pipeline (`src/scrapers/telemetry.ts`), el script de
 | 3 | Alta local completa + webhook Lemon Squeezy 200/401 | ✅ (fallback demo) | Alta demo 201 con cookie de sesión y `/api/auth/me` 200; `/panel` 200 con cookie / 307 sin ella; webhook HMAC: 401 sin firma y con firma inválida, 200 con firma válida activando plan Pro. Supabase Auth, migración 0003 y pago real pendientes por B-001 |
 | 4 | Post real al canal de prueba con las 3 alertas top del día | ⚠️ Degradado (B-001/B-005) | Verificado por HTTP contra receptor local de Telegram (`TELEGRAM_API_BASE`): `/api/cron/digest` 200 envía 3 gangas top a `@misprice_test` y 401 sin `CRON_SECRET`; `/api/telegram/webhook` responde `/start` con enlace de suscripción y contador (401 con secreto inválido). Sin token real no se envió a Telegram |
 | 5 | Añadir categoría nueva sin tocar código | ✅ | `tests/categories.test.ts`: YAML temporal con `camaras` (keywords leica/sony a7/canon eos, rango 100-6000, zonas ES/MX/GLOBAL, z 2.5) clasifica "Leica Q2" como `camaras`; `tech` resuelve iPhone; semilla migrada a `tech`; 38/38 tests; `npm run evaluate` precisión 1.000 |
+| 6 | URL pública 200 + primera alerta real en Telegram | ⚠️ Degradado (B-004/B-005) | Deploy temporal anónimo `https://rushing-kazoo-eb5xfw2.tmp.now`: `/api/health` 200 (`demo`), `/` 200 con 5 gangas demo, `/login` 200, `/panel` 307. Crons no admitidos en deploy anónimo; sin `VERCEL_TOKEN` no hay deploy de producción; sin `TELEGRAM_BOT_TOKEN` no hay alerta real |
 
 ## Ejecuciones de scraping
 
@@ -35,6 +36,11 @@ Este archivo lo escriben el pipeline (`src/scrapers/telemetry.ts`), el script de
 | 2027-01-01T06:52:57.407Z | demo | 10 | 3 | 1.000 | 0 | 0.000 | 1.000 | 15 | 15 | 15 | recomendado z=3; muestras=50; sinStats=0; filtrados=0 |
 
 ## Intentos de despliegue
+
+- 2027-01-01T06:54Z · `vercel whoami` (npx vercel 69.12.0): `Logged out`, exit 1 · sin `VERCEL_TOKEN` en el entorno.
+- 2027-01-01T06:55Z · `vercel deploy --temporary --yes`: build Next OK, falla con `Error: Anonymous deployments cannot define cron jobs.` (causa: `vercel.json` con crons).
+- 2027-01-01T06:56Z · `vercel deploy --temporary --yes --local-config /tmp/mh-vercel-nocrons.json` (sin crons): OK · URL temporal `https://rushing-kazoo-eb5xfw2.tmp.now` (expira en 58 min; sin variables → modo demo) · `/api/health` 200, `/` 200 (5 gangas demo), `/login` 200, `/panel` 307.
+- Pendiente para producción: `VERCEL_TOKEN` o `vercel login`, variables de producción y `vercel --prod` con crons `*/10` y `0 12`; alerta real de Telegram pendiente de `TELEGRAM_BOT_TOKEN`/`TELEGRAM_CHANNEL_ID`.
 
 | Fecha | Entorno | Resultado | Nota |
 | --- | --- | --- | --- |

@@ -4,7 +4,7 @@ Formato: fase · bloqueo · impacto · mitigación · cómo desbloquear.
 
 ## B-001 · Fase 0-6 · Sin credenciales de servicios externos
 - **Bloqueo:** el entorno no tiene `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `LEMONSQUEEZY_WEBHOOK_SECRET`, `VERCEL_TOKEN` ni CLI de Vercel/Supabase instalada. Tampoco hay `.env.local`.
-- **Impacto:** no se puede validar Supabase Auth real, migraciones reales, envío real de Telegram, checkout/webhook real de Lemon Squeezy ni despliegue público. Fase 3 validada con auth demo local y HMAC local; `SUPABASE_ANON_KEY` ausente mantiene la auth en modo demo.
+- **Impacto:** no se puede validar Supabase Auth real, migraciones reales, envío real de Telegram, checkout/webhook real de Lemon Squeezy ni despliegue de producción. Fase 3 validada con auth demo local y HMAC local; `SUPABASE_ANON_KEY` ausente mantiene la auth en modo demo; el deploy temporal anónimo cubre solo la URL pública de demostración (B-004).
 - **Mitigación:** modo demo en memoria para auth, suscripciones y datos; tests con HMAC local para webhook; QA de entrega y `/start` con tests unitarios; `vercel.json` y guía de deploy listos.
 - **Desbloquear:** definir las variables en `.env.local` (local) y en Vercel (producción); ejecutar `supabase/migrations/*.sql`; crear bot con @BotFather.
 
@@ -26,8 +26,9 @@ Formato: fase · bloqueo · impacto · mitigación · cómo desbloquear.
 - **Mitigación:** `GET /api/cron/digest` (cron diario `0 12 * * *`) y `POST /api/telegram/webhook` implementados y probados; 33/33 tests; contador público visible en landing, digest y `/start`.
 - **Desbloquear:** definir `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` (y opcional `TELEGRAM_WEBHOOK_SECRET`), registrar `setWebhook`, ejecutar el digest una vez y confirmar el post en el canal.
 
-## B-004 · Fase 6 · Sin despliegue público ni dominio
-- **Bloqueo:** falta `VERCEL_TOKEN`/CLI autenticada y no hay dominio configurado.
-- **Impacto:** no se puede verificar URL pública 200 ni cron de producción; gate de fase 6 degradado.
-- **Mitigación:** `vercel.json` con cron `*/10 * * * *`, build de producción verificado en local, checklist de variables y comando de despliegue en README.
-- **Desbloquear:** `npm i -g vercel && vercel login && vercel --prod` con las variables de entorno cargadas.
+## B-004 · Fase 6 · Sin deploy de producción, crons ni dominio
+- **Bloqueo:** no hay `VERCEL_TOKEN` ni sesión de Vercel CLI (`vercel whoami` → `Logged out`); los deploys anónimos no admiten crons (`Anonymous deployments cannot define cron jobs`) y expiran en ~1 hora. Tampoco hay dominio propio.
+- **Impacto:** existe solo una URL temporal anónima de demostración (`https://rushing-kazoo-eb5xfw2.tmp.now`, expira en ~58 min, modo demo, sin crons ni variables); no se pueden verificar crons de producción ni dominio.
+- **Mitigación:** `vercel.json` listo con `/api/cron/scan` `*/10 * * * *` y `/api/cron/digest` `0 12 * * *`; checklist de variables, migraciones 0001-0004, dominio, setWebhook y Lemon Squeezy documentados en README; límite de crons de Vercel Hobby documentado con alternativa gratuita (GitHub Actions o cron-job.org cada 10 min).
+- **Desbloquear:** `npx vercel login` o `VERCEL_TOKEN`, cargar variables de producción, ejecutar `npx vercel --prod` y añadir el dominio. Nota: los crons cada 10 min requieren Vercel Pro o la alternativa gratuita documentada.
+
