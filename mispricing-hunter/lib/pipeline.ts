@@ -239,11 +239,29 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   // ---------------------------------------------------------------------
   // 3. Puntuar anuncios nuevos con mediana + MAD de su modelo, moneda y zona.
   // ---------------------------------------------------------------------
+  // Carga única de todos los puntos de precio recientes: evita una consulta por
+  // modelo (con muchas búsquedas eran cientos de viajes a la base de datos).
   const statsCache = new Map<string, ModelStatsResult | null>();
+  let recentPointsByModel: Map<string, PricePoint[]> | null = null;
+  const loadRecentPoints = async (): Promise<Map<string, PricePoint[]>> => {
+    if (recentPointsByModel) return recentPointsByModel;
+    const map = new Map<string, PricePoint[]>();
+    const all = await store.getRecentPricePoints(sinceIso);
+    for (const point of all) {
+      const key = `${point.modelKey}|${point.currency}|${point.zone}`;
+      const bucket = map.get(key);
+      if (bucket) bucket.push(point);
+      else map.set(key, [point]);
+    }
+    recentPointsByModel = map;
+    return map;
+  };
   const getStats = async (modelKey: string, currency: string, zone: string): Promise<ModelStatsResult | null> => {
     const key = `${modelKey}|${currency}|${zone}`;
     if (statsCache.has(key)) return statsCache.get(key) ?? null;
-    const points = await store.getModelPricePoints(modelKey, currency, sinceIso, zone);
+    const points = zone
+      ? ((await loadRecentPoints()).get(key) ?? [])
+      : await store.getModelPricePoints(modelKey, currency, sinceIso, zone);
     const result = medianAndMadForModel(points, modelKey, currency, zone, sinceIso);
     statsCache.set(key, result);
     return result;
