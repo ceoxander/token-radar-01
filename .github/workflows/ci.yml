@@ -7,6 +7,7 @@ on:
     branches:
       - main
       - master
+      - submission
     # Solo se ejecuta si cambia el subproyecto o este mismo workflow.
     paths:
       - 'mispricing-hunter/**'
