@@ -278,6 +278,14 @@ export function getSiteUrl(): string; // APP_URL | NEXT_PUBLIC_APP_URL | http://
 - Cron `scan` en `mode=supabase` (run `53142468731`, verde): las tres fuentes siguen bloqueadas (B-002), así que `listings` queda vacío y el panel muestra 0 anuncios hasta que haya datos reales o semilla (fuera de alcance).
 - Pendiente: Telegram (B-005) y Lemon Squeezy (B-001).
 
+**Telegram real y cierre de B-005 (2027-01-01):**
+- El usuario añadió `TELEGRAM_BOT_TOKEN` y `TELEGRAM_CHAT_ID` a `.env.local`; sin `TELEGRAM_CHANNEL_ID`, así que el destino es `TELEGRAM_CHAT_ID`. Cargadas en Vercel producción con `vercel env add` (tipo Secret) junto con `TELEGRAM_WEBHOOK_SECRET` nuevo (`openssl rand -hex 16`, también en `.env.local`).
+- Deploy de producción `mispricing-hunter-fh1ntckn7-xander-acba.vercel.app` en Ready. `GET /api/telegram/webhook` → `webhookSecretConfigured: true`; `POST` sin header → 401; `POST` firmado con `/start` → 200 `replied: true` (mensaje enviado al chat configurado). El usuario confirmó el envío de `/start` al bot.
+- `setWebhook` OK con `url=https://mispricing-hunter.vercel.app/api/telegram/webhook`, `secret_token` y `allowed_updates: ["message"]`. `getWebhookInfo` confirma la URL y `pending_update_count: 0`. Bot: `@misprices_hunter_bot`.
+- Digest ejecutado con `CRON_SECRET` vía `cron.yml` (run `53147351922`, verde): HTTP 200 con `sent: false`, `skipped: "Sin gangas activas para el digest"` porque `listings` está vacío (B-002). No hay post de gangas todavía; el envío real del digest se confirmará cuando haya datos.
+- B-005 cerrado en `BLOCKERS.md`; variables nuevas documentadas en `CREDENCIALES.md` sin valores.
+- Pendiente: Lemon Squeezy (B-001) y fuentes reales (B-002).
+
 ---
 
 ## Reporte de gates

@@ -65,8 +65,13 @@ Proyecto `mispricing-hunter` (equipo `xander-acba`). Configuradas con `vercel en
 | `SUPABASE_URL` | `https://ujmwgvppkscduppcjftm.supabase.co` (proyecto nuevo, 2027-01-01). |
 | `SUPABASE_ANON_KEY` | Publishable key (`sb_publishable_…`) del proyecto. Solo se usa en el servidor para Supabase Auth. Valor oculto. |
 | `SUPABASE_SERVICE_ROLE_KEY` | Secret key (`sb_secret_…`) del proyecto. Solo servidor; activa `mode=supabase` (datos reales). Valor oculto; también en `.env.local` (ignorado). |
+| `TELEGRAM_BOT_TOKEN` | Token del bot `@misprices_hunter_bot` (BotFather). Valor oculto; también en `.env.local` (ignorado). |
+| `TELEGRAM_CHAT_ID` | Chat de destino del bot y del digest (no hay `TELEGRAM_CHANNEL_ID`). Valor oculto; también en `.env.local` (ignorado). |
+| `TELEGRAM_WEBHOOK_SECRET` | 16 bytes hex (`openssl rand -hex 16`). Se envía como `secret_token` en `setWebhook` y se exige en el header `X-Telegram-Bot-Api-Secret-Token` de `POST /api/telegram/webhook`. Valor oculto; también en `.env.local` (ignorado). |
 
-Faltan (opcionales hasta tener credenciales): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_CHANNEL_ID`, `TELEGRAM_WEBHOOK_SECRET`, `DASHBOARD_USER`, `DASHBOARD_PASSWORD`, `LEMONSQUEEZY_*`.
+Faltan (opcionales hasta tener credenciales): `TELEGRAM_CHANNEL_ID`, `DASHBOARD_USER`, `DASHBOARD_PASSWORD`, `LEMONSQUEEZY_*`.
+
+Telegram (2027-01-01): webhook registrado en `https://mispricing-hunter.vercel.app/api/telegram/webhook` con `allowed_updates=["message"]`; `getWebhookInfo` confirma URL y `pending_update_count: 0`. El digest usa `TELEGRAM_CHANNEL_ID` si existe; si no, `TELEGRAM_CHAT_ID`.
 
 Migraciones Supabase aplicadas (SQL Editor, 2027-01-01): `0001_init.sql`, `0002_calibration.sql`, `0003_subscriptions.sql` y `0004_categories.sql`, en orden. Verificado por REST: existen `listings`, `price_points`, `purchases`, `subscriptions` y las columnas `zone` y `robust_z`.
 

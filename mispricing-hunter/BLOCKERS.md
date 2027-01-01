@@ -2,11 +2,11 @@
 
 Formato: fase · bloqueo · impacto · mitigación · cómo desbloquear.
 
-## B-001 · Fase 0-6 · Sin credenciales de servicios externos (Supabase resuelto)
-- **Bloqueo:** el entorno no tiene `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `LEMONSQUEEZY_WEBHOOK_SECRET` ni datos reales de scraping (B-002). Supabase ya está completo: URL, anon key y service role key en Vercel y `.env.local`; migraciones `0001`–`0004` aplicadas (2027-01-01).
-- **Impacto:** quedan sin validar el envío real de Telegram, el checkout/webhook real de Lemon Squeezy y el panel con anuncios reales (las fuentes siguen bloqueadas, B-002; el panel en `mode=supabase` arranca vacío). Supabase Auth y el panel con sesión real ya están validados.
-- **Mitigación:** tests con HMAC local para el webhook de Lemon Squeezy; QA de entrega y `/start` con tests unitarios; Telegram en modo degradado (registra el envío omitido).
-- **Desbloquear:** bot de @BotFather para Telegram; tienda y webhook en Lemon Squeezy; fuentes reales o tokens para B-002.
+## B-001 · Fase 0-6 · Sin credenciales de Lemon Squeezy ni datos reales de scraping
+- **Bloqueo:** el entorno no tiene `LEMONSQUEEZY_*` ni datos reales de scraping (B-002). Supabase está completo (URL, anon key y service role key en Vercel y `.env.local`; migraciones `0001`–`0004` aplicadas) y Telegram está configurado y validado (ver B-005 cerrado, 2027-01-01).
+- **Impacto:** quedan sin validar el checkout/webhook real de Lemon Squeezy y el panel con anuncios reales (las fuentes siguen bloqueadas, B-002; el panel en `mode=supabase` arranca vacío). Supabase Auth, el panel con sesión real, Telegram y `/start` ya están validados.
+- **Mitigación:** tests con HMAC local para el webhook de Lemon Squeezy.
+- **Desbloquear:** tienda y webhook en Lemon Squeezy; fuentes reales o tokens para B-002.
 
 ## B-002 · Fase 1 · Scraping en vivo bloqueado desde la red actual
 - **Bloqueo:** MercadoLibre redirige a verificación de cuenta, eBay responde 403 y Wallapop responde 403 en su API web; no hay tokens oficiales (`MELI_ACCESS_TOKEN`, eBay OAuth).
@@ -20,11 +20,13 @@ Formato: fase · bloqueo · impacto · mitigación · cómo desbloquear.
 - **Mitigación:** el bloque de demo lee del almacén activo; al conectar Supabase y fuentes reales se muestran las gangas reales sin cambiar código.
 - **Desbloquear:** B-002 + `SUPABASE_URL`/key.
 
-## B-005 · Fase 4 · Post real de Telegram sin token ni canal de prueba
-- **Bloqueo:** derivado de B-001: no hay `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` ni un canal de prueba real.
-- **Impacto:** el gate de Fase 4 se validó por HTTP contra un receptor local de la API de Telegram (`TELEGRAM_API_BASE`), no contra Telegram real.
-- **Mitigación:** `GET /api/cron/digest` (cron diario `0 12 * * *`) y `POST /api/telegram/webhook` implementados y probados; 33/33 tests; contador público visible en landing, digest y `/start`.
-- **Desbloquear:** definir `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID` (y opcional `TELEGRAM_WEBHOOK_SECRET`), registrar `setWebhook`, ejecutar el digest una vez y confirmar el post en el canal.
+## B-005 · Fase 4 · Telegram real — CERRADO (2027-01-01)
+- **Estado:** cerrado. `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` y `TELEGRAM_WEBHOOK_SECRET` cargados en Vercel producción y `.env.local`; deploy `mispricing-hunter-fh1ntckn7-xander-acba.vercel.app` en Ready.
+- **Webhook:** registrado con `setWebhook` en `https://mispricing-hunter.vercel.app/api/telegram/webhook` con `secret_token` y `allowed_updates: ["message"]`. `getWebhookInfo` confirma la URL y `pending_update_count: 0`. Bot: `@misprices_hunter_bot`.
+- **Verificación:** `GET /api/telegram/webhook` → `webhookSecretConfigured: true`; `POST` sin header → 401; `POST` firmado con `/start` → 200 `replied: true`, mensaje enviado al chat configurado.
+- **Destino:** sin `TELEGRAM_CHANNEL_ID`; se usa `TELEGRAM_CHAT_ID`.
+- **Digest:** ejecutado con `CRON_SECRET` vía `cron.yml` (run `53147351922`, verde) → HTTP 200 con `sent: false`, `skipped: "Sin gangas activas para el digest"` porque `listings` está vacío (B-002). El envío real del digest se confirmará cuando haya gangas.
+- **Nota:** en `BLOCKERS.md` se mantiene este bloque solo como registro histórico; ya no es un bloqueo activo.
 
 ## B-004 · Fase 6 · Sin dominio propio ni auto-deploy desde Git (deploy ya hecho)
 - **Bloqueo:** no hay dominio propio y la conexión GitHub→Vercel falló (`vercel git connect`: falta Login Connection en la cuenta).
