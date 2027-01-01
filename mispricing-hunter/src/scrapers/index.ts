@@ -6,6 +6,7 @@ import { ebaySource } from './ebay';
 import { fbMarketplaceSource } from './fbmarketplace';
 import { mercadoLibreSource } from './mercadolibre';
 import type { Source } from './types';
+import { vintedSource } from './vinted';
 import { wallapopSource } from './wallapop';
 
 const SOURCES: Record<string, Source> = {
@@ -13,9 +14,10 @@ const SOURCES: Record<string, Source> = {
   wallapop: wallapopSource,
   ebay: ebaySource,
   fbmarketplace: fbMarketplaceSource,
+  vinted: vintedSource,
 };
 
-const VALID_SOURCES: SourceId[] = ['mercadolibre', 'wallapop', 'ebay', 'fbmarketplace'];
+const VALID_SOURCES: SourceId[] = ['mercadolibre', 'wallapop', 'ebay', 'fbmarketplace', 'vinted'];
 
 /** Devuelve las fuentes activas. La fuente "demo" no es un scraper: es el seed local. */
 export function getSources(cfg: AppConfig): Source[] {
@@ -35,4 +37,4 @@ export function getSources(cfg: AppConfig): Source[] {
 }
 
 export type { Source, SourceContext, SourcePayload } from './types';
-export { ebaySource, fbMarketplaceSource, mercadoLibreSource, wallapopSource };
+export { ebaySource, fbMarketplaceSource, mercadoLibreSource, vintedSource, wallapopSource };

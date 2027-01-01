@@ -1,7 +1,7 @@
 // Cliente HTTP robusto: reintentos con backoff, rotación de user-agent,
 // caché de 10 minutos, límite por dominio y comprobación opcional de robots.txt.
 
-import { ProxyAgent, fetch as undiciFetch } from 'undici';
+import { Agent, ProxyAgent, fetch as undiciFetch } from 'undici';
 import { getConfig } from './config';
 import { waitForDomain } from './rateLimit';
 import { isAllowedByRobots } from './robots';
@@ -9,6 +9,7 @@ import { getStore } from './store';
 
 interface ProxyGlobal {
   __mhProxyAgents?: Map<string, ProxyAgent>;
+  __mhDefaultAgent?: Agent;
 }
 
 /** Reutiliza un ProxyAgent por URL de proxy (solo si SCRAPER_PROXY_URL está definido). */
@@ -20,6 +21,17 @@ function getProxyAgent(proxyUrl: string): ProxyAgent {
   const agent = new ProxyAgent(proxyUrl);
   g.__mhProxyAgents.set(proxyUrl, agent);
   return agent;
+}
+
+/**
+ * Agent propio de undici para las peticiones sin proxy.
+ * Evita depender del dispatcher global: cheerio carga su propia copia de undici
+ * y algunos sitios (Vinted/Cloudflare) rechazan las peticiones con ese fingerprint.
+ */
+function getDefaultAgent(): Agent {
+  const g = globalThis as unknown as ProxyGlobal;
+  if (!g.__mhDefaultAgent) g.__mhDefaultAgent = new Agent();
+  return g.__mhDefaultAgent;
 }
 
 export class HttpError extends Error {
@@ -133,19 +145,15 @@ export async function fetchText(url: string, options: FetchTextOptions = {}): Pr
           ...options.headers,
         },
       };
-      if (cfg.proxyUrl) {
-        // Proxy opcional por env: mismo contrato de respuesta que fetch global.
-        const proxyOptions = {
-          method: 'GET',
-          redirect: 'follow',
-          headers: requestInit.headers,
-          signal: controller.signal,
-          dispatcher: getProxyAgent(cfg.proxyUrl),
-        } as unknown as Parameters<typeof undiciFetch>[1];
-        response = (await undiciFetch(url, proxyOptions)) as unknown as Response;
-      } else {
-        response = await fetch(url, requestInit);
-      }
+      // Siempre undici con un dispatcher explícito (proxy si existe, propio si no).
+      const dispatchOptions = {
+        method: 'GET',
+        redirect: 'follow',
+        headers: requestInit.headers,
+        signal: controller.signal,
+        dispatcher: cfg.proxyUrl ? getProxyAgent(cfg.proxyUrl) : getDefaultAgent(),
+      } as unknown as Parameters<typeof undiciFetch>[1];
+      response = (await undiciFetch(url, dispatchOptions)) as unknown as Response;
     } catch (error) {
       clearTimeout(timeout);
       const message = error instanceof Error ? error.message : 'Error de red';

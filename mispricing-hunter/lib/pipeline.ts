@@ -15,6 +15,7 @@ import {
   type ModelStatsResult,
 } from './scoring';
 import { getSources } from '../src/scrapers';
+import { fetchVintedSellerRating } from '../src/scrapers/vinted';
 import { appendTelemetryRows, buildRow, SCRAPER_TABLE_HEADER } from '../src/scrapers/telemetry';
 import { alertsRemaining } from './plans';
 import { getStore } from './store';
@@ -30,6 +31,7 @@ import type {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_ALERTS_PER_SCAN = 10;
+const MAX_VINTED_PROFILES_PER_SCAN = 5;
 const MAX_RUNS_STORED = 100;
 
 function isUsableRaw(raw: RawListing): boolean {
@@ -287,6 +289,29 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
     const stats = await getStats(listing.modelKey, listing.currency, listing.zone);
     scoredActive.push(applyScore(listing, stats, optsWithCategoryZ(listing, opts)));
   }
+  // Vinted no muestra la reputación en el catálogo: se consulta en la página
+  // del anuncio solo para los candidatos claros (z >= umbral) y se vuelve a puntuar.
+  const vintedCandidates = scoredActive
+    .filter(
+      (listing) =>
+        listing.source === 'vinted' &&
+        listing.sellerReputation === null &&
+        listing.robustZ !== null &&
+        listing.robustZ >= optsWithCategoryZ(listing, opts).dealZThreshold,
+    )
+    .sort((a, b) => (b.robustZ ?? 0) - (a.robustZ ?? 0))
+    .slice(0, MAX_VINTED_PROFILES_PER_SCAN);
+
+  for (const candidate of vintedCandidates) {
+    const rating = await fetchVintedSellerRating(candidate.url);
+    if (rating === null) continue;
+    const index = scoredActive.findIndex((item) => item.id === candidate.id);
+    if (index < 0) continue;
+    const enriched = { ...scoredActive[index], sellerReputation: rating };
+    const stats = await getStats(enriched.modelKey, enriched.currency, enriched.zone);
+    scoredActive[index] = applyScore(enriched, stats, optsWithCategoryZ(enriched, opts));
+  }
+
   // Solo escribe las filas cuyo puntaje cambió o que son nuevas.
   const changed = scoredActive.filter((listing) => {
     const previous = beforeById.get(listing.id);

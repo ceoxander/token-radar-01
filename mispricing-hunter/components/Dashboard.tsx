@@ -17,6 +17,7 @@ const SOURCE_LABELS: Record<string, string> = {
   wallapop: 'Wallapop',
   ebay: 'eBay',
   fbmarketplace: 'FB Marketplace',
+  vinted: 'Vinted',
   demo: 'Demo',
   manual: 'Manual',
 };

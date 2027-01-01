@@ -97,7 +97,7 @@ export function getConfig(): AppConfig {
     minSellerReputation: num('MIN_SELLER_REPUTATION', 70),
     minModelObservations: int('MIN_MODEL_OBSERVATIONS', 3),
     resaleFeePct: num('RESALE_FEE_PCT', 0.13),
-    scraperSources: list('SCRAPER_SOURCES', ['mercadolibre', 'wallapop', 'ebay']),
+    scraperSources: list('SCRAPER_SOURCES', ['mercadolibre', 'wallapop', 'ebay', 'vinted']),
     scrapeQueries: list('SCRAPE_QUERIES', [
       'iphone 13 128gb',
       'macbook air m1',

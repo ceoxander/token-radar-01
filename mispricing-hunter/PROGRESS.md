@@ -286,6 +286,14 @@ export function getSiteUrl(): string; // APP_URL | NEXT_PUBLIC_APP_URL | http://
 - B-005 cerrado en `BLOCKERS.md`; variables nuevas documentadas en `CREDENCIALES.md` sin valores.
 - Pendiente: Lemon Squeezy (B-001) y fuentes reales (B-002).
 
+**Vinted como fuente real (2027-01-01):**
+- Nuevo adaptador `src/scrapers/vinted.ts`: parsea el HTML público de `www.vinted.es/catalog?search_text=…` con Cheerio (`/items/<id>-slug`, precio `--price-text`, estado en el título accesible, imagen). Zona `ES`, moneda `EUR`.
+- `lib/http.ts` usa siempre `undiciFetch` con un `Agent` propio (o `ProxyAgent` si hay `SCRAPER_PROXY_URL`): al importar `cheerio` antes que `undici`, el dispatcher global cambiaba y Vinted/Cloudflare devolvía 403.
+- La reputación del vendedor no está en el catálogo: `fetchVintedSellerRating` lee `valoración total de X sobre Y` en la página del anuncio. El pipeline la consulta solo para candidatos Vinted con z ≥ umbral (máx. 5 por escaneo) y vuelve a puntuar.
+- `SourceId` incluye `vinted`; etiquetas en panel/scoring y `SCRAPER_SOURCES` por defecto `mercadolibre,wallapop,ebay,vinted`; fixture real `tests/fixtures/vinted-search.html` y 3 tests nuevos.
+- Verificación local (modo demo, `SCRAPER_SOURCES=vinted`): 4 búsquedas → 120 anuncios, 106 guardados; en el segundo escaneo aparecen z-scores reales (`playstation 5` z=1.49, `iphone 13` z=1.42) sin superar el umbral. ML/eBay/Wallapop siguen bloqueados (B-002).
+- `npm run typecheck` OK; `npm test` 41/41.
+
 ---
 
 ## Reporte de gates

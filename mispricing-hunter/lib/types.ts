@@ -1,6 +1,6 @@
 // Tipos compartidos por servidor y panel.
 
-export type SourceId = 'mercadolibre' | 'wallapop' | 'ebay' | 'fbmarketplace' | 'demo';
+export type SourceId = 'mercadolibre' | 'wallapop' | 'ebay' | 'fbmarketplace' | 'vinted' | 'demo';
 export type StoreMode = 'demo' | 'supabase';
 export type ListingStatus = 'active' | 'bought' | 'discarded';
 export type PurchaseStatus = 'open' | 'sold' | 'cancelled';

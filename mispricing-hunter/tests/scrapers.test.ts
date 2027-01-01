@@ -7,12 +7,14 @@ import { mercadoLibreSource } from '../src/scrapers/mercadolibre';
 import { parseMercadoLibreApi, parseMercadoLibreHtml, cleanMeliUrl } from '../src/scrapers/mercadolibre';
 import { parseWallapopApi, parseWallapopHtml } from '../src/scrapers/wallapop';
 import { parseFbMarketplaceHtml } from '../src/scrapers/fbmarketplace';
+import { parseVintedHtml, parseVintedSellerRating } from '../src/scrapers/vinted';
 import { MemoryStore } from '../lib/store/memory';
 import { normalizeRawListing } from '../lib/scoring';
 
 const FIXTURES = path.join(process.cwd(), 'tests', 'fixtures');
 const meliHtml = fs.readFileSync(path.join(FIXTURES, 'mercadolibre-search.html'), 'utf8');
 const ebayHtml = fs.readFileSync(path.join(FIXTURES, 'ebay-search.html'), 'utf8');
+const vintedHtml = fs.readFileSync(path.join(FIXTURES, 'vinted-search.html'), 'utf8');
 
 test('MercadoLibre parsea el fixture HTML real: título, precio, vendedor, reputación y URL limpia', () => {
   const listings = parseMercadoLibreHtml(meliHtml, 'MXN', 30);
@@ -183,6 +185,37 @@ test('Facebook Marketplace solo procesa HTML público con tarjetas y precio', ()
   assert.equal(listings[0].sourceId, '1234567890');
   assert.equal(listings[0].price, 280);
   assert.equal(listings[0].url, 'https://www.facebook.com/marketplace/item/1234567890/');
+});
+
+test('Vinted parsea el fixture HTML real: título limpio, precio EUR y URL del anuncio', () => {
+  const listings = parseVintedHtml(vintedHtml, 30);
+  assert.equal(listings.length, 3);
+
+  const first = listings[0];
+  assert.equal(first.source, 'vinted');
+  assert.equal(first.sourceId, '11395306412');
+  assert.equal(first.title, 'caja de iPhone 14');
+  assert.equal(first.price, 5);
+  assert.equal(first.currency, 'EUR');
+  assert.equal(first.condition, 'Bueno');
+  assert.equal(first.url, 'https://www.vinted.es/items/11395306412-caja-de-iphone-14');
+  assert.match(first.imageUrl ?? '', /^https:\/\/images1\.vinted\.net\//);
+
+  const second = listings[1];
+  assert.equal(second.sourceId, '11395183447');
+  assert.equal(second.title, 'Cargador iPhone MagSafe');
+  assert.equal(second.price, 22);
+});
+
+test('Vinted: si cambia el enlace de los anuncios el parser devuelve 0 (revisar selector)', () => {
+  const broken = vintedHtml.replace(/href="\/items\//g, 'href="/productos/');
+  assert.equal(parseVintedHtml(broken, 30).length, 0);
+});
+
+test('Vinted lee la valoración del vendedor de la página del anuncio (0-100)', () => {
+  const html = '<div role="group" aria-label="Este miembro tiene una valoración total de 4.8 sobre 5"></div>';
+  assert.equal(parseVintedSellerRating(html), 96);
+  assert.equal(parseVintedSellerRating('<div>Sin valoraciones</div>'), null);
 });
 
 test('Idempotencia: dos ejecuciones seguidas con el mismo fixture no duplican filas', async () => {

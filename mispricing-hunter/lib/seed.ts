@@ -75,6 +75,8 @@ function searchUrl(source: SourceId, query: string): string {
       return `https://listado.mercadolibre.com.mx/${slug}`;
     case 'wallapop':
       return `https://www.wallapop.com/search?keywords=${encodeURIComponent(query)}`;
+    case 'vinted':
+      return `https://www.vinted.es/catalog?search_text=${encodeURIComponent(query)}`;
     case 'fbmarketplace':
       return `https://www.facebook.com/marketplace/search/?query=${encodeURIComponent(query)}`;
     default:

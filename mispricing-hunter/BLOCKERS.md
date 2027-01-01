@@ -8,10 +8,11 @@ Formato: fase · bloqueo · impacto · mitigación · cómo desbloquear.
 - **Mitigación:** tests con HMAC local para el webhook de Lemon Squeezy.
 - **Desbloquear:** tienda y webhook en Lemon Squeezy; fuentes reales o tokens para B-002.
 
-## B-002 · Fase 1 · Scraping en vivo bloqueado desde la red actual
+## B-002 · Fase 1 · Scraping en vivo parcial: Vinted responde, ML/eBay/Wallapop bloqueados
 - **Bloqueo:** MercadoLibre redirige a verificación de cuenta, eBay responde 403 y Wallapop responde 403 en su API web; no hay tokens oficiales (`MELI_ACCESS_TOKEN`, eBay OAuth).
-- **Impacto:** los adaptadores se validan con fixtures HTML reales guardados en `tests/fixtures`; el pipeline real marca las fuentes como `degraded` en esta red.
-- **Mitigación:** fixtures + tests de parser; respaldo de APIs oficiales implementado; estado `degraded` visible en el panel y en `TELEMETRY.md`.
+- **Estado (2027-01-01):** añadida la fuente **Vinted** (`src/scrapers/vinted.ts`): el catálogo público `www.vinted.es/catalog?search_text=…` responde 200 desde esta red y el pipeline guarda anuncios reales (zona ES, EUR). La reputación del vendedor se lee de la página del anuncio solo para candidatos con z ≥ umbral (máx. 5 por escaneo). Causa del 403 inicial con Vinted: cheerio cargaba otra copia de undici y cambiaba el dispatcher global; `lib/http.ts` ahora usa siempre un `Agent` propio de undici.
+- **Impacto:** Vinted da datos reales; ML, eBay y Wallapop siguen `degraded`/`blocked` en esta red. Las gangas de Vinted necesitan al menos 3 muestras del modelo (2+ escaneos) para tener mediana.
+- **Mitigación:** fixtures + tests de parser (incluido Vinted); respaldo de APIs oficiales implementado; estado `degraded` visible en el panel y en `TELEMETRY.md`.
 - **Desbloquear:** tokens oficiales de MercadoLibre/eBay o ejecución desde IP residencial/proxy propio (`SCRAPER_PROXY_URL`).
 
 ## B-003 · Fase 3 · "Demo con 5 gangas reales"

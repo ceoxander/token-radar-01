@@ -57,6 +57,7 @@ La etiqueta de verdad de la evaluación es la regla anterior: descuento ≥ 35% 
    - MercadoLibre: HTML de `listado.mercadolibre.com.mx/<búsqueda>`; respaldo `api.mercadolibre.com` con `MELI_ACCESS_TOKEN`.
    - Wallapop: JSON del buscador web (`api.wallapop.com/api/v3/general/search`); respaldo HTML con JSON embebido.
    - eBay: HTML de `www.ebay.<dominio>/sch/`; respaldo Browse API (`EBAY_ACCESS_TOKEN` o `EBAY_CLIENT_ID` + `EBAY_CLIENT_SECRET`).
+   - Vinted: HTML público de `www.vinted.es/catalog?search_text=…` (zona ES, moneda EUR). La reputación del vendedor no está en el catálogo: se lee de la página del anuncio solo para los candidatos claros (z ≥ umbral, máximo 5 por escaneo) y se vuelve a puntuar.
    - FB Marketplace: **desactivado por defecto** (`ENABLE_FB_MARKETPLACE=false`). Requiere sesión y su ToS prohíbe el scraping.
    - `demo`: solo existe en modo demo; es el seed local.
 2. **Normaliza** (`lib/normalize.ts`, `lib/zone.ts`): precio a número (admite `$1.299,00`, `299 €`, `1,299.00 USD`), título sin frases de marketing, clave de modelo (primeras 5 palabras significativas: `"iPhone 13 128GB como nuevo"` → `iphone 13 128 gb`), categoría, zona normalizada (`MX`, `ES`, `US`… o `GLOBAL`), ubicación y reputación 0-100.
@@ -108,8 +109,8 @@ mispricing-hunter/
 │   ├── ModelBars.tsx
 │   └── PriceChart.tsx
 ├── config/categories.yaml           # verticales por YAML: keywords, modelos, rango, zonas, z_threshold
-├── src/scrapers/                    # Source { id, label, fetch, parse }: mercadolibre, wallapop, ebay, fbmarketplace + telemetría
-├── tests/                           # node:test + fixtures HTML (MercadoLibre, eBay)
+├── src/scrapers/                    # Source { id, label, fetch, parse }: mercadolibre, wallapop, ebay, vinted, fbmarketplace + telemetría
+├── tests/                           # node:test + fixtures HTML (MercadoLibre, eBay, Vinted)
 ├── lib/
 │   ├── config.ts                    # variables de entorno con valores por defecto
 │   ├── types.ts
@@ -168,7 +169,7 @@ Copia `.env.example` a `.env.local` (local) o configúralas en Vercel.
 | `MIN_SELLER_REPUTATION` | No (`70`) | Reputación mínima del vendedor. |
 | `MIN_MODEL_OBSERVATIONS` | No (`3`) | Muestras mínimas del modelo. |
 | `RESALE_FEE_PCT` | No (`0.13`) | Comisión estimada al revender. |
-| `SCRAPER_SOURCES` | No | Lista separada por comas: `mercadolibre,wallapop,ebay` (y `fbmarketplace` si la activas). |
+| `SCRAPER_SOURCES` | No | Lista separada por comas: `mercadolibre,wallapop,ebay,vinted` (y `fbmarketplace` si la activas). |
 | `SCRAPE_QUERIES` | No | Búsquedas separadas por comas. |
 | `MELI_SITE` | No (`MLM`) | `MLM`, `MLA`, `MCO`, `MLC`, `MLU`, `MPE`, `MLB`. |
 | `EBAY_DOMAIN` | No (`ebay.com`) | `ebay.com`, `ebay.es`, `ebay.com.mx`, etc. |
