@@ -1,0 +1,68 @@
+# CI de Mispricing Hunter: instala, valida tipos, corre tests y compila.
+# Los pasos detectan la carpeta del proyecto tanto si el repo es mispricing-hunter
+# como si el repo padre contiene esta carpeta.
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    name: Typecheck, tests y build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: '**/package-lock.json'
+
+      - name: Instalar dependencias
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "mispricing-hunter/package.json" ]; then
+            cd mispricing-hunter
+          fi
+          npm ci
+
+      - name: Comprobar tipos
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "mispricing-hunter/package.json" ]; then
+            cd mispricing-hunter
+          fi
+          npm run typecheck
+
+      - name: Ejecutar tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "mispricing-hunter/package.json" ]; then
+            cd mispricing-hunter
+          fi
+          npm test
+
+      - name: Compilar
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -f "mispricing-hunter/package.json" ]; then
+            cd mispricing-hunter
+          fi
+          npm run build

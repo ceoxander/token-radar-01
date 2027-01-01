@@ -1,10 +1,15 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import AuthForm from '@/components/AuthForm';
 import { getCurrentUser } from '@/lib/auth';
 
 export const dynamic = 'force-dynamic';
-
+// El login queda fuera de los buscadores.
+export const metadata: Metadata = {
+  title: 'Entrar',
+  robots: { index: false, follow: false },
+};
 export default async function LoginPage({
   searchParams,
 }: {

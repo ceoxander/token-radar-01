@@ -1,10 +1,15 @@
+import type { Metadata } from 'next';
 import { redirect } from 'next/navigation';
 import Dashboard from '@/components/Dashboard';
 import { requirePanelAccess } from '@/lib/auth';
 import { getDashboardData } from '@/lib/dashboard';
 
 export const dynamic = 'force-dynamic';
-
+// El panel es privado: nunca debe indexarse.
+export const metadata: Metadata = {
+  title: 'Panel privado',
+  robots: { index: false, follow: false },
+};
 export default async function PanelPage() {
   const access = await requirePanelAccess();
   if (!access.ok) redirect('/login');

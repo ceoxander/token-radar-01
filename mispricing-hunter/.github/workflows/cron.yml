@@ -1,0 +1,99 @@
+# Cron gratuito con GitHub Actions: sustituye a los crons de pago de Vercel.
+# - Ejecuta el escaneo cada 10 minutos.
+# - Ejecuta el digest diario a las 12:00 UTC.
+# Requiere los secretos CRON_SECRET y APP_URL en el repo (Settings > Secrets and variables > Actions).
+# Nota: los horarios de GitHub Actions pueden retrasarse unos minutos en horas de carga.
+name: Cron (scan y digest)
+
+on:
+  schedule:
+    - cron: '*/10 * * * *'
+    - cron: '0 12 * * *'
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Trabajo a ejecutar'
+        type: choice
+        default: both
+        options:
+          - both
+          - scan
+          - digest
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: Escaneo cada 10 minutos
+    # Solo corre en el horario de 10 minutos o en disparo manual que pida scan/both.
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '*/10 * * * *') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.job == 'scan' || inputs.job == 'both'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: mh-cron-scan
+      cancel-in-progress: false
+    steps:
+      - name: Llamar a /api/cron/scan
+        shell: bash
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${APP_URL}" ]; then
+            echo "Falta el secreto APP_URL en el repositorio" >&2
+            exit 1
+          fi
+          if [ -z "${CRON_SECRET}" ]; then
+            echo "Falta el secreto CRON_SECRET en el repositorio" >&2
+            exit 1
+          fi
+          code=$(curl -sS -o respuesta.json -w '%{http_code}' --max-time 90 \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${APP_URL%/}/api/cron/scan")
+          cat respuesta.json || true
+          echo
+          if [ "${code}" -lt 200 ] || [ "${code}" -ge 300 ]; then
+            echo "El escaneo respondió HTTP ${code}" >&2
+            exit 1
+          fi
+
+  digest:
+    name: Digest diario 12:00 UTC
+    # Solo corre en el horario de las 12:00 UTC o en disparo manual que pida digest/both.
+    if: >-
+      (github.event_name == 'schedule' && github.event.schedule == '0 12 * * *') ||
+      (github.event_name == 'workflow_dispatch' && (inputs.job == 'digest' || inputs.job == 'both'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    concurrency:
+      group: mh-cron-digest
+      cancel-in-progress: false
+    steps:
+      - name: Llamar a /api/cron/digest
+        shell: bash
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          if [ -z "${APP_URL}" ]; then
+            echo "Falta el secreto APP_URL en el repositorio" >&2
+            exit 1
+          fi
+          if [ -z "${CRON_SECRET}" ]; then
+            echo "Falta el secreto CRON_SECRET en el repositorio" >&2
+            exit 1
+          fi
+          code=$(curl -sS -o respuesta.json -w '%{http_code}' --max-time 90 \
+            -H "Authorization: Bearer ${CRON_SECRET}" \
+            "${APP_URL%/}/api/cron/digest")
+          cat respuesta.json || true
+          echo
+          if [ "${code}" -lt 200 ] || [ "${code}" -ge 300 ]; then
+            echo "El digest respondió HTTP ${code}" >&2
+            exit 1
+          fi

@@ -207,5 +207,35 @@ Sin tipos nuevos. Config: `vercel.json` crons `*/10 * * * *` (scan) y `0 13 * * 
 
 ---
 
+## FASE 7 — CI, CRON GRATUITO, SMOKE Y METADATOS
+
+### Plan (5 líneas)
+1. CI en `.github/workflows/ci.yml`: `npm ci`, `typecheck`, `test` y `build` en push y pull request.
+2. Cron gratuito en `.github/workflows/cron.yml`: scan cada 10 min y digest a las 12:00 UTC con `CRON_SECRET` desde secrets, `workflow_dispatch` y `concurrency` por job.
+3. `scripts/smoke.mjs`: comprueba `/`, `/api/health` y `/panel`; sale con código 1 si algo falla.
+4. `app/robots.ts`, `app/sitemap.ts` y metadatos completos en `app/layout.tsx`; `/panel` y `/login` con `noindex, nofollow` y bloqueados en robots.
+5. Correr typecheck, tests, build y smoke; auditoría, commit y actualizar este archivo.
+
+### Contratos / tipos
+```ts
+// lib/site.ts
+export function getSiteUrl(): string; // APP_URL | NEXT_PUBLIC_APP_URL | http://localhost:3000
+// app/robots.ts  -> /robots.txt: allow '/', disallow ['/panel','/login','/api/'], sitemap
+// app/sitemap.ts -> /sitemap.xml: solo '/'
+// scripts/smoke.mjs [URL_BASE] -> exit 0 si /, /api/health y /panel responden; exit 1 si falla
+// .github/workflows/cron.yml -> secretos APP_URL y CRON_SECRET; Authorization: Bearer CRON_SECRET
+```
+
+### Estado
+- [x] Plan escrito
+- [x] Build (`npm run build` OK; `/robots.txt` y `/sitemap.xml` prerenderizados; 38/38 tests)
+- [x] Gate (typecheck OK; tests 38/38; build OK; `node scripts/smoke.mjs http://localhost:3100` 3/3 con `/` 200, `/api/health` 200 demo, `/panel` 307→`/login`; smoke contra puerto cerrado sale con exit 1; `/login` responde `noindex, nofollow`; landing con canonical, Open Graph y Twitter)
+- [x] Auditoría (revisados workflows sin credenciales embebidas, `concurrency` por job sin cancelar en curso, `curl` falla si el HTTP no es 2xx; robots/sitemap usan `getSiteUrl`; sin tocar tokens ni variables de entorno)
+- [x] Commit
+
+**Nota de ubicación:** los workflows se crearon en `mispricing-hunter/.github/workflows/` como se pidió. GitHub Actions solo lee `.github/workflows/` en la raíz del repositorio: si se publica el repo padre, hay que copiarlos a `XANDER-MONEY-AGENT/.github/workflows/`; si `mispricing-hunter` se publica como repo propio, ya funcionan tal cual.
+
+---
+
 ## Reporte de gates
 Ver `TELEMETRY.md`.
