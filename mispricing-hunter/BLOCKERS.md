@@ -2,11 +2,11 @@
 
 Formato: fase · bloqueo · impacto · mitigación · cómo desbloquear.
 
-## B-001 · Fase 0-6 · Sin credenciales de servicios externos
-- **Bloqueo:** el entorno no tiene `SUPABASE_SERVICE_ROLE_KEY` (ni forma de ejecutar migraciones SQL), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `LEMONSQUEEZY_WEBHOOK_SECRET`. `SUPABASE_URL` y `SUPABASE_ANON_KEY` ya están cargadas en Vercel y `.env.local` (2027-01-01); el CLI de Vercel está instalado y el deploy de producción funciona.
-- **Impacto:** no se puede validar Supabase Auth real, migraciones reales, envío real de Telegram, checkout/webhook real de Lemon Squeezy ni despliegue de producción. Fase 3 validada con auth demo local y HMAC local; `SUPABASE_ANON_KEY` ausente mantiene la auth en modo demo; el deploy temporal anónimo cubre solo la URL pública de demostración (B-004).
-- **Mitigación:** modo demo en memoria para auth, suscripciones y datos; tests con HMAC local para webhook; QA de entrega y `/start` con tests unitarios; `vercel.json` y guía de deploy listos.
-- **Desbloquear:** definir las variables en `.env.local` (local) y en Vercel (producción); ejecutar `supabase/migrations/*.sql`; crear bot con @BotFather.
+## B-001 · Fase 0-6 · Sin credenciales de servicios externos (Supabase resuelto)
+- **Bloqueo:** el entorno no tiene `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `LEMONSQUEEZY_WEBHOOK_SECRET` ni datos reales de scraping (B-002). Supabase ya está completo: URL, anon key y service role key en Vercel y `.env.local`; migraciones `0001`–`0004` aplicadas (2027-01-01).
+- **Impacto:** quedan sin validar el envío real de Telegram, el checkout/webhook real de Lemon Squeezy y el panel con anuncios reales (las fuentes siguen bloqueadas, B-002; el panel en `mode=supabase` arranca vacío). Supabase Auth y el panel con sesión real ya están validados.
+- **Mitigación:** tests con HMAC local para el webhook de Lemon Squeezy; QA de entrega y `/start` con tests unitarios; Telegram en modo degradado (registra el envío omitido).
+- **Desbloquear:** bot de @BotFather para Telegram; tienda y webhook en Lemon Squeezy; fuentes reales o tokens para B-002.
 
 ## B-002 · Fase 1 · Scraping en vivo bloqueado desde la red actual
 - **Bloqueo:** MercadoLibre redirige a verificación de cuenta, eBay responde 403 y Wallapop responde 403 en su API web; no hay tokens oficiales (`MELI_ACCESS_TOKEN`, eBay OAuth).

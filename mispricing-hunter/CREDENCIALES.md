@@ -64,10 +64,11 @@ Proyecto `mispricing-hunter` (equipo `xander-acba`). Configuradas con `vercel en
 | `AUTH_SECRET` | 24 bytes hex, para firmar cookies del modo demo. |
 | `SUPABASE_URL` | `https://ujmwgvppkscduppcjftm.supabase.co` (proyecto nuevo, 2027-01-01). |
 | `SUPABASE_ANON_KEY` | Publishable key (`sb_publishable_…`) del proyecto. Solo se usa en el servidor para Supabase Auth. Valor oculto. |
+| `SUPABASE_SERVICE_ROLE_KEY` | Secret key (`sb_secret_…`) del proyecto. Solo servidor; activa `mode=supabase` (datos reales). Valor oculto; también en `.env.local` (ignorado). |
 
-Faltan (opcionales hasta tener credenciales): `SUPABASE_SERVICE_ROLE_KEY` (necesaria para salir del modo demo y leer/escribir datos), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_CHANNEL_ID`, `TELEGRAM_WEBHOOK_SECRET`, `DASHBOARD_USER`, `DASHBOARD_PASSWORD`, `LEMONSQUEEZY_*`.
+Faltan (opcionales hasta tener credenciales): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `TELEGRAM_CHANNEL_ID`, `TELEGRAM_WEBHOOK_SECRET`, `DASHBOARD_USER`, `DASHBOARD_PASSWORD`, `LEMONSQUEEZY_*`.
 
-Pendiente en Supabase: ejecutar `supabase/migrations/0001_init.sql` a `0004_categories.sql` en orden. Sin tablas, el modo demo sigue activo aunque se cargue la service role key.
+Migraciones Supabase aplicadas (SQL Editor, 2027-01-01): `0001_init.sql`, `0002_calibration.sql`, `0003_subscriptions.sql` y `0004_categories.sql`, en orden. Verificado por REST: existen `listings`, `price_points`, `purchases`, `subscriptions` y las columnas `zone` y `robust_z`.
 
 ## Si falta un secreto
 

@@ -270,6 +270,14 @@ export function getSiteUrl(): string; // APP_URL | NEXT_PUBLIC_APP_URL | http://
 - El modo sigue en `demo` porque falta `SUPABASE_SERVICE_ROLE_KEY` (sin ella `getConfig().mode` es `demo`) y las migraciones `0001`–`0004` no se han ejecutado (no hay forma de ejecutar DDL con la publishable key).
 - Siguiente: aplicar migraciones y cargar `SUPABASE_SERVICE_ROLE_KEY` para activar Supabase Auth y datos reales (B-001).
 
+**Supabase activo: migraciones y service role key (2027-01-01):**
+- El usuario ejecutó en el SQL Editor, en orden, `0001_init.sql` a `0004_categories.sql`. Verificado por REST (service role): existen `listings`, `price_points`, `purchases`, `subscriptions` y las columnas `zone` y `robust_z`. Ya no hay `PGRST205`.
+- `SUPABASE_SERVICE_ROLE_KEY` (secret key `sb_secret_…`) añadida por el usuario a `.env.local`; cargada en Vercel producción con `vercel env add` y redesplegado (deployment `mispricing-hunter-pzxcy7aww`).
+- Verificación en producción: `/api/health` → 200 `mode=supabase`; `/` 200; `/login` 200; `/panel` 307 sin sesión y 200 con sesión; `/api/dashboard` 401 sin sesión y 200 con sesión.
+- Login real validado: usuario de prueba creado con la Admin API de Supabase (`email_confirm: true`), `POST /api/auth/login` → 200 con `plan: free`; cookie de sesión de `@supabase/ssr` aceptada por `/api/dashboard` (`mode: supabase`). Usuario de prueba eliminado después.
+- Cron `scan` en `mode=supabase` (run `53142468731`, verde): las tres fuentes siguen bloqueadas (B-002), así que `listings` queda vacío y el panel muestra 0 anuncios hasta que haya datos reales o semilla (fuera de alcance).
+- Pendiente: Telegram (B-005) y Lemon Squeezy (B-001).
+
 ---
 
 ## Reporte de gates
