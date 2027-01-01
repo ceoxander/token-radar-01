@@ -1,0 +1,56 @@
+# CI de Mispricing Hunter: instala, valida tipos, corre tests y compila.
+# Los workflows viven en la raíz del repo padre y trabajan dentro de mispricing-hunter.
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+    # Solo se ejecuta si cambia el subproyecto o este mismo workflow.
+    paths:
+      - 'mispricing-hunter/**'
+      - '.github/workflows/ci.yml'
+  pull_request:
+    paths:
+      - 'mispricing-hunter/**'
+      - '.github/workflows/ci.yml'
+
+permissions:
+  contents: read
+
+# Todos los comandos se ejecutan dentro de la carpeta del subproyecto.
+defaults:
+  run:
+    working-directory: mispricing-hunter
+
+jobs:
+  ci:
+    name: Typecheck, tests y build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@v4
+
+      - name: Preparar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          # Lockfile del subproyecto, no el de la raíz.
+          cache-dependency-path: mispricing-hunter/package-lock.json
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      - name: Comprobar tipos
+        run: npm run typecheck
+
+      - name: Ejecutar tests
+        run: npm test
+
+      - name: Compilar
+        run: npm run build

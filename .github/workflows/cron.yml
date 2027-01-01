@@ -1,7 +1,7 @@
 # Cron gratuito con GitHub Actions: sustituye a los crons de pago de Vercel.
 # - Ejecuta el escaneo cada 10 minutos.
 # - Ejecuta el digest diario a las 12:00 UTC.
-# Requiere los secretos CRON_SECRET y APP_URL en el repo (Settings > Secrets and variables > Actions).
+# Requiere los secretos APP_URL y CRON_SECRET (ver mispricing-hunter/CREDENCIALES.md).
 # Nota: los horarios de GitHub Actions pueden retrasarse unos minutos en horas de carga.
 name: Cron (scan y digest)
 
@@ -23,6 +23,11 @@ on:
 permissions:
   contents: read
 
+# Los comandos se ejecutan dentro de la carpeta del subproyecto.
+defaults:
+  run:
+    working-directory: mispricing-hunter
+
 jobs:
   scan:
     name: Escaneo cada 10 minutos
@@ -43,12 +48,13 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           set -euo pipefail
+          # Falla claro si falta algún secreto del repositorio.
           if [ -z "${APP_URL}" ]; then
-            echo "Falta el secreto APP_URL en el repositorio" >&2
+            echo "::error::Falta el secreto APP_URL en Settings > Secrets and variables > Actions" >&2
             exit 1
           fi
           if [ -z "${CRON_SECRET}" ]; then
-            echo "Falta el secreto CRON_SECRET en el repositorio" >&2
+            echo "::error::Falta el secreto CRON_SECRET en Settings > Secrets and variables > Actions" >&2
             exit 1
           fi
           code=$(curl -sS -o respuesta.json -w '%{http_code}' --max-time 90 \
@@ -57,7 +63,7 @@ jobs:
           cat respuesta.json || true
           echo
           if [ "${code}" -lt 200 ] || [ "${code}" -ge 300 ]; then
-            echo "El escaneo respondió HTTP ${code}" >&2
+            echo "::error::El escaneo respondió HTTP ${code}" >&2
             exit 1
           fi
 
@@ -80,12 +86,13 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
         run: |
           set -euo pipefail
+          # Falla claro si falta algún secreto del repositorio.
           if [ -z "${APP_URL}" ]; then
-            echo "Falta el secreto APP_URL en el repositorio" >&2
+            echo "::error::Falta el secreto APP_URL en Settings > Secrets and variables > Actions" >&2
             exit 1
           fi
           if [ -z "${CRON_SECRET}" ]; then
-            echo "Falta el secreto CRON_SECRET en el repositorio" >&2
+            echo "::error::Falta el secreto CRON_SECRET en Settings > Secrets and variables > Actions" >&2
             exit 1
           fi
           code=$(curl -sS -o respuesta.json -w '%{http_code}' --max-time 90 \
@@ -94,6 +101,6 @@ jobs:
           cat respuesta.json || true
           echo
           if [ "${code}" -lt 200 ] || [ "${code}" -ge 300 ]; then
-            echo "El digest respondió HTTP ${code}" >&2
+            echo "::error::El digest respondió HTTP ${code}" >&2
             exit 1
           fi
