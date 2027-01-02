@@ -302,6 +302,13 @@ export function getSiteUrl(): string; // APP_URL | NEXT_PUBLIC_APP_URL | http://
 - **Primera ganga real:** `MacBook Air M2`, 500 € frente a mediana 650 € (n=3), z=4.05, vendedor con reputación 80/100 (Vinted ES). Alerta de Telegram enviada (`deals:1`, `newAlerts:1`, `telegram.sent:1`). Digest real ejecutado (run `53197213272`): `{"sent":true,"count":1}`. La landing muestra la ganga real desde Supabase en vez de la demo.
 - `npm run typecheck` OK; `npm test` 41/41; `npm run build` OK.
 
+**Segunda ganga real y filtro de accesorios baratos (2027-01-02):**
+- Escaneo local encontró 2 gangas nuevas: `MacBook Air M1 2020 8Go 256Go` a 245 € (mediana 399 €, z=4.00, vendedor 100/100) y `Ipad Air` a 15 € (mediana 27,5 €). Alertas de Telegram enviadas para las dos.
+- El `Ipad Air` a 15 € es un falso positivo: hay 3 anuncios "iPad Air" a 15-30 € que son fundas o piezas, y contaminaban la mediana. Se añadió a `config/categories.yaml` un mapa `min_prices` por palabra clave del título (ej. `ipad: 60`, `macbook: 150`) y `modelPriceFloor` en `lib/categories.ts`; `checkQuality(title, price)` descarta el título si el precio está por debajo del piso (motivo `precio bajo para <palabra> (posible accesorio)`). Las 3 filas de "iPad Air" quedaron `discarded`.
+- Las consultas de reputación de vendedores de Vinted (hasta 5 por escaneo) ahora van en paralelo con `Promise.all`; el escaneo local baja de ~82 s a ~45 s y el de producción estaba en 59 s de un límite de 60 s.
+- Prueba local en modo Supabase: `listingsScanned:493`, `deals:2` (MacBook Air M2 500 € y MacBook Air M1 245 €), sin alertas nuevas. `npm run typecheck` OK; `npm test` 43/43; `npm run build` OK. Deploy `mispricing-hunter-okj02vs6a-xander-acba.vercel.app` en producción; smoke 3/3 y la landing muestra las dos gangas.
+- Nota: el cron de GitHub Actions no se ejecuta cada 10 minutos en la práctica (últimos runs programados: 16:55Z, 19:39Z, 22:38Z, 02:56Z; ~3 h entre ellos). Es throttling de GitHub, no del código.
+
 ---
 
 ## Reporte de gates

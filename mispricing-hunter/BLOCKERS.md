@@ -16,9 +16,11 @@ Formato: fase · bloqueo · impacto · mitigación · cómo desbloquear.
 - **Mitigación:** fixtures + tests de parser (incluido Vinted); respaldo de APIs oficiales implementado; estado `degraded` visible en el panel y en `TELEMETRY.md`.
 - **Desbloquear (resto):** tokens oficiales de MercadoLibre/eBay o ejecución desde IP residencial/proxy propio (`SCRAPER_PROXY_URL`).
 
-## B-003 · Fase 3 · Gangas reales en la landing — ABIERTO PARCIAL (2027-01-01)
-- **Estado:** la landing ya lee del almacén activo y muestra la ganga real de Vinted (`MacBook Air M2`, 500 € vs mediana 650 €). De momento hay 1 ganga real; el objetivo de 5 se completará con más escaneos.
-- **Desbloquear:** dejar correr el cron de 10 minutos; saldrán más gangas cuando haya más muestras y anuncios nuevos.
+## B-003 · Fase 3 · Gangas reales en la landing — ABIERTO PARCIAL (2027-01-02)
+- **Estado:** la landing lee del almacén activo y muestra 2 gangas reales de Vinted: `MacBook Air M2` (500 € vs mediana 650 €, z=4.05) y `MacBook Air M1 2020 256Go` (245 € vs mediana 399 €, z=4.00). El objetivo de 5 se completará con más escaneos.
+- **Falso positivo corregido:** un `Ipad Air` a 15 € (funda/pieza) disparó una alerta el 2027-01-02. Se añadió un piso de precio por modelo (`min_prices` en `config/categories.yaml`) y las 3 filas de "iPad Air" quedaron descartadas.
+- **Nota de ritmo:** el cron de GitHub Actions se retrasa (últimos runs programados cada ~3 h, no cada 10 min). Para acelerar se puede usar un pinger externo gratuito que llame a `/api/cron/scan` con `Authorization: Bearer CRON_SECRET`, pero requiere crear una cuenta externa.
+- **Desbloquear:** dejar correr el cron; saldrán más gangas cuando haya más muestras y anuncios nuevos.
 
 ## B-005 · Fase 4 · Telegram real — CERRADO (2027-01-01)
 - **Estado:** cerrado. `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` y `TELEGRAM_WEBHOOK_SECRET` cargados en Vercel producción y `.env.local`; deploy `mispricing-hunter-fh1ntckn7-xander-acba.vercel.app` en Ready.
