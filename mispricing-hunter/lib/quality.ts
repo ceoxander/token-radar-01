@@ -1,6 +1,8 @@
 // Filtro de calidad: descarta accesorios, "para partes", lotes y envío no incluido.
 // Evita falsos positivos que inflarían el margen estimado.
 
+import { modelPriceFloor } from './categories';
+
 export interface QualityResult {
   allowed: boolean;
   reason?: string;
@@ -38,7 +40,7 @@ function stripAccents(input: string): string {
 }
 
 /** Devuelve si un título es apto para el detector y el motivo cuando se descarta. */
-export function checkQuality(title: string): QualityResult {
+export function checkQuality(title: string, price?: number | null): QualityResult {
   const normalized = stripAccents(title.toLowerCase())
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
@@ -64,6 +66,15 @@ export function checkQuality(title: string): QualityResult {
   for (const word of ACCESSORY_FIRST_WORDS) {
     if (new RegExp(`(^|\\s)${word}(\\s|$)`).test(firstTwoWords)) {
       return { allowed: false, reason: 'accesorio' };
+    }
+  }
+
+  // Piso de precio por modelo (config/categories.yaml): un "iPad Air" a 15 € suele
+  // ser una funda o una pieza, no el producto. Solo se aplica si se conoce el precio.
+  if (typeof price === 'number' && Number.isFinite(price) && price > 0) {
+    const floor = modelPriceFloor(normalized);
+    if (floor && price < floor.floor) {
+      return { allowed: false, reason: `precio bajo para ${floor.keyword} (posible accesorio)` };
     }
   }
 

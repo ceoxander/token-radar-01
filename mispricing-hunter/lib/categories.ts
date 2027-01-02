@@ -5,6 +5,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parse as parseYaml } from 'yaml';
 
+export interface ModelMinPrice {
+  keyword: string;
+  floor: number;
+}
+
 export interface CategoryConfig {
   id: string;
   name: string;
@@ -15,6 +20,8 @@ export interface CategoryConfig {
   zones: string[];
   zThreshold: number | null;
   enabled: boolean;
+  // Piso de precio por palabra clave (ej. ipad: 60). Por debajo se trata como accesorio o pieza.
+  minPrices: ModelMinPrice[];
 }
 
 export interface CategoryInput {
@@ -79,6 +86,13 @@ export function parseCategories(yamlText: string): CategoryConfig[] {
     const zRaw = item.z_threshold;
     const zParsed = zRaw === null || zRaw === undefined || zRaw === '' ? null : finiteNumber(zRaw, Number.NaN);
     const zones = stringList(item.zones).map((zone) => zone.toUpperCase());
+    const minPricesRaw =
+      item.min_prices && typeof item.min_prices === 'object'
+        ? (item.min_prices as Record<string, unknown>)
+        : {};
+    const minPrices: ModelMinPrice[] = Object.entries(minPricesRaw)
+      .map(([keyword, value]) => ({ keyword: normalizeText(keyword), floor: finiteNumber(value, Number.NaN) }))
+      .filter((entry) => entry.keyword !== '' && Number.isFinite(entry.floor) && entry.floor > 0);
     result.push({
       id,
       name: text(item.name) || id,
@@ -89,6 +103,7 @@ export function parseCategories(yamlText: string): CategoryConfig[] {
       zones,
       zThreshold: zParsed !== null && Number.isFinite(zParsed) ? zParsed : null,
       enabled: item.enabled !== false,
+      minPrices,
     });
   }
   return result;
@@ -130,6 +145,28 @@ export function resolveCategory(input: CategoryInput, categories?: CategoryConfi
     }
   }
   return best?.category ?? null;
+}
+
+/**
+ * Piso de precio razonable para el título según `min_prices` del YAML.
+ * Devuelve la coincidencia con el piso más alto, o null si el título no tiene piso.
+ */
+export function modelPriceFloor(input: string, categories?: CategoryConfig[]): ModelMinPrice | null {
+  const haystack = normalizeText(input)
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!haystack) return null;
+  let best: ModelMinPrice | null = null;
+  for (const category of categories ?? loadCategories()) {
+    if (!category.enabled) continue;
+    for (const entry of category.minPrices) {
+      if (haystack.includes(entry.keyword) && (!best || entry.floor > best.floor)) {
+        best = entry;
+      }
+    }
+  }
+  return best;
 }
 
 /** Umbral z específico de una categoría, o null si usa el global. */

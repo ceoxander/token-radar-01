@@ -3,7 +3,13 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { loadCategories, parseCategories, resolveCategory, zThresholdForCategory } from '../lib/categories';
+import {
+  loadCategories,
+  modelPriceFloor,
+  parseCategories,
+  resolveCategory,
+  zThresholdForCategory,
+} from '../lib/categories';
 import { normalizeRawListing } from '../lib/scoring';
 
 const CATEGORIES_FILE = path.join(process.cwd(), 'config', 'categories.yaml');
@@ -140,6 +146,18 @@ test('normalizeRawListing usa la categoría del YAML y respeta el rango de preci
     now,
   );
   assert.notEqual(accessory.category, 'tech');
+});
+
+test('modelPriceFloor: piso por modelo desde el YAML (sin min_prices queda vacío)', () => {
+  const categories = parseCategories(fs.readFileSync(CATEGORIES_FILE, 'utf8'));
+  assert.equal(modelPriceFloor('iPad Air', categories)?.keyword, 'ipad');
+  assert.equal(modelPriceFloor('iPad Air', categories)?.floor, 60);
+  assert.equal(modelPriceFloor('MacBook Air M1 256GB', categories)?.floor, 150);
+  assert.equal(modelPriceFloor('Bicicleta de montaña', categories), null);
+
+  const minimal = parseCategories('categories:\n  - id: tech\n    keywords: [iphone]\n');
+  assert.deepEqual(minimal[0].minPrices, []);
+  assert.equal(modelPriceFloor('iPhone 13', minimal), null);
 });
 
 test('config inválida o inexistente no rompe la carga', () => {

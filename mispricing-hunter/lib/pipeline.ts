@@ -209,7 +209,7 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   const dedupedRaw = new Map<string, RawListing>();
   let qualitySkipped = 0;
   for (const raw of fetchedRaw) {
-    const quality = checkQuality(raw.title);
+    const quality = checkQuality(raw.title, raw.price);
     if (!quality.allowed) {
       qualitySkipped += 1;
       continue;
@@ -292,7 +292,7 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
   const allowedActive: Listing[] = [];
   const discarded: Listing[] = [];
   for (const listing of active) {
-    if (!checkQuality(listing.title).allowed) {
+    if (!checkQuality(listing.title, listing.price).allowed) {
       discarded.push({ ...listing, isDeal: false, status: 'discarded' });
     } else {
       allowedActive.push(listing);
@@ -320,9 +320,15 @@ export async function runPipeline(trigger: 'cron' | 'manual'): Promise<ScanSumma
     .sort((a, b) => (b.robustZ ?? 0) - (a.robustZ ?? 0))
     .slice(0, MAX_VINTED_PROFILES_PER_SCAN);
 
-  for (const candidate of vintedCandidates) {
-    const rating = await fetchVintedSellerRating(candidate.url);
+  // Las consultas se hacen en paralelo (máximo 5) para no acercarnos al límite
+  // de 60 s de la función; el orden de aplicación no cambia.
+  const vintedRatings = await Promise.all(
+    vintedCandidates.map((candidate) => fetchVintedSellerRating(candidate.url)),
+  );
+  for (let i = 0; i < vintedCandidates.length; i += 1) {
+    const rating = vintedRatings[i];
     if (rating === null) continue;
+    const candidate = vintedCandidates[i];
     const index = scoredActive.findIndex((item) => item.id === candidate.id);
     if (index < 0) continue;
     const enriched = { ...scoredActive[index], sellerReputation: rating };

@@ -43,6 +43,29 @@ categories:
     price_range:
       min: 20
       max: 8000
+    # Precio mínimo razonable por palabra clave del título (misma moneda que el anuncio).
+    # Por debajo se descarta como accesorio o pieza: ej. una funda titulada "iPad Air" a 15 €.
+    min_prices:
+      ipad: 60
+      iphone: 80
+      macbook: 150
+      playstation: 80
+      nintendo: 40
+      switch: 50
+      xbox: 60
+      steam deck: 100
+      rtx: 70
+      airpods: 25
+      galaxy: 60
+      pixel: 60
+      apple watch: 40
+      tablet: 50
+      portatil: 100
+      laptop: 100
+      monitor: 40
+      consola: 40
+      gpu: 60
+      smartphone: 50
     zones:
       - MX
       - ES

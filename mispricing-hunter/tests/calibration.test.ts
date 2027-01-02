@@ -37,6 +37,20 @@ test('checkQuality descarta accesorios, partes, lotes y envío no incluido', () 
   assert.equal(checkQuality('PlayStation 5 con estuche').allowed, true);
 });
 
+test('checkQuality con precio descarta títulos de producto con piso de precio (posible accesorio)', () => {
+  // Caso real: "iPad Air" a 15 € en Vinted era una funda o pieza.
+  assert.equal(checkQuality('iPad Air', 15).allowed, false);
+  assert.equal(checkQuality('iPad Air', 30).allowed, false);
+  assert.match(checkQuality('iPad Air', 15).reason ?? '', /precio bajo para ipad/);
+  // El mismo título con precio razonable se permite.
+  assert.equal(checkQuality('iPad Air 64GB', 350).allowed, true);
+  assert.equal(checkQuality('MacBook Air M1 256GB', 245).allowed, true);
+  // Sin precio, el filtro de piso no se aplica.
+  assert.equal(checkQuality('iPad Air').allowed, true);
+  // Título sin palabra clave con piso: no cambia nada.
+  assert.equal(checkQuality('Bicicleta de montaña', 15).allowed, true);
+});
+
 test('robustStats calcula mediana y MAD; robustZScore usa 5% de mediana si MAD=0', () => {
   const stats = robustStats([100, 98, 102, 101, 99]);
   assert.equal(stats?.median, 100);
